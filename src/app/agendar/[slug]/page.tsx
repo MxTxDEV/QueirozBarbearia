@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { MapPin, Scissors, Users, Clock, CalendarPlus } from "lucide-react";
+import { MapPin, Scissors, Users, Clock, CalendarPlus, CalendarCheck } from "lucide-react";
 import { resolvePublicCompany } from "@/lib/data/public-companies";
 import { CompanyUnavailable } from "@/components/company-unavailable";
 import { CompanyLogo } from "@/components/company-logo";
@@ -111,8 +111,13 @@ export default async function CompanyBookingLandingPage({ params }: Props) {
             <CalendarPlus className="h-5 w-5" /> Agendar horário
           </Button>
         </Link>
+        <Link href={`/portal/${company.slug}/login?next=appointments`} className="mt-3 block">
+          <Button size="lg" variant="outline" className="w-full">
+            <CalendarCheck className="h-5 w-5 shrink-0" /> Meus horários / Confirmar meu horário
+          </Button>
+        </Link>
         <p className="mt-3 text-center text-xs text-foreground-muted">
-          Você entra com o seu WhatsApp e recebe a confirmação e o link para confirmar o horário por lá.
+          Você entra com o seu WhatsApp (uma vez só) e vê, confirma ou cancela os seus horários por lá.
         </p>
       </div>
     </div>

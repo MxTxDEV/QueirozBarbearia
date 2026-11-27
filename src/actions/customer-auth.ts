@@ -11,6 +11,7 @@ import {
   verifyCustomerOtp,
 } from "@/lib/customer-auth";
 import { sendCustomerOtp } from "@/lib/whatsapp";
+import { safePortalNext } from "@/lib/portal-next";
 import { findAndLinkCustomerByPhone } from "@/lib/customer-link";
 import { isCustomerProfileIncomplete, PLACEHOLDER_CUSTOMER_NAME } from "@/lib/require-customer";
 import { actionError, actionSuccess, type ActionResult } from "@/lib/action-helpers";
@@ -84,6 +85,7 @@ export async function verifyCustomerOtpAction(_prev: ActionResult | undefined, f
       companySlug: formData.get("companySlug"),
     });
     companySlug = data.companySlug;
+    const next = safePortalNext(String(formData.get("next") ?? ""));
 
     const valid = await verifyCustomerOtp(data.customerId, data.code);
     if (!valid) return actionError(new Error("Código inválido ou expirado."));
@@ -91,7 +93,7 @@ export async function verifyCustomerOtpAction(_prev: ActionResult | undefined, f
     await createCustomerSession(data.customerId);
     const customer = await prisma.customer.findUnique({ where: { id: data.customerId }, select: { fullName: true } });
     // Primeira vez: só falta o nome. Quem já tem cadastro cai direto na tela de agendar.
-    destination = customer && !isCustomerProfileIncomplete(customer) ? `/portal/${companySlug}/book` : `/portal/${companySlug}/profile`;
+    destination = customer && !isCustomerProfileIncomplete(customer) ? `/portal/${companySlug}/${next ?? "book"}` : `/portal/${companySlug}/profile`;
   } catch (error) {
     return actionError(error);
   }

@@ -9,7 +9,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 
 const RESEND_SECONDS = 30;
 
-export function PortalLoginForm({ companySlug }: { companySlug: string }) {
+export function PortalLoginForm({ companySlug, next }: { companySlug: string; next?: string | null }) {
   const [requestState, requestAction] = useActionState<ActionResult<{ customerId: string; whatsapp: string }> | undefined, FormData>(
     requestCustomerOtpAction,
     undefined
@@ -67,6 +67,7 @@ export function PortalLoginForm({ companySlug }: { companySlug: string }) {
     <form action={verifyAction} className="space-y-4">
       <input type="hidden" name="customerId" value={customerId} />
       <input type="hidden" name="companySlug" value={companySlug} />
+      <input type="hidden" name="next" value={next ?? ""} />
       <p className="text-sm text-foreground-muted">
         Enviamos um código de acesso para <span className="font-medium text-foreground">{whatsapp}</span>.
       </p>

@@ -2,14 +2,16 @@ import { redirect } from "next/navigation";
 import { resolvePortalCompany } from "@/lib/require-customer";
 import { getCurrentCustomer } from "@/lib/customer-auth";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { safePortalNext } from "@/lib/portal-next";
 import { PortalLoginForm } from "./portal-login-form";
 
-export default async function PortalLoginPage({ params }: { params: Promise<{ company: string }> }) {
+export default async function PortalLoginPage({ params, searchParams }: { params: Promise<{ company: string }>; searchParams: Promise<{ next?: string }> }) {
   const { company: slug } = await params;
+  const next = safePortalNext((await searchParams).next);
   const company = await resolvePortalCompany(slug);
 
   const customer = await getCurrentCustomer();
-  if (customer && customer.companyId === company.id) redirect(`/portal/${slug}/book`);
+  if (customer && customer.companyId === company.id) redirect(`/portal/${slug}/${next ?? "book"}`);
 
   return (
     <Card>
@@ -23,7 +25,7 @@ export default async function PortalLoginPage({ params }: { params: Promise<{ co
         </p>
       </CardHeader>
       <CardContent>
-        <PortalLoginForm companySlug={slug} />
+        <PortalLoginForm companySlug={slug} next={next} />
       </CardContent>
     </Card>
   );
