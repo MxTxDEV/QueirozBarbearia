@@ -338,6 +338,19 @@ export const BOOKING_LINK_VARIABLE: TemplateVariable = {
 };
 for (const def of Object.values(KIND_DEFS)) def.variables.push(BOOKING_LINK_VARIABLE);
 
+/**
+ * "✅ Confirme seu horário com um toque:" seguido de {link_agendamento} manda o cliente para a página de AGENDAR
+ * (e não para confirmar o horário dele) — erro comum ao editar o texto, porque o campo certo é {confirmacao} (ou
+ * {link}). Troca pelo campo certo quando a mensagem tem o link de confirmação do agendamento.
+ */
+export function fixConfirmLinkMisuse(template: string, available: { confirmacao: boolean; confirmacoes: boolean }): string {
+  const pattern = /^[^\n{}]{0,6}?confirm[^\n{}]{0,60}:[ \t]*\n?[ \t]*\{link_agendamento\}/gim;
+  // {confirmacao} = a frase + o link de confirmar (e some inteira se o agendamento não tem link).
+  if (available.confirmacao) return template.replace(pattern, "{confirmacao}");
+  if (available.confirmacoes) return template.replace(pattern, "{confirmacoes}");
+  return template;
+}
+
 /** Texto do rodapé anexado ao fim de toda mensagem (a menos que a mensagem já use {link_agendamento} no meio). */
 export const DEFAULT_FOOTER_TEXT = "📲 Agende seu horário: {link_agendamento}";
 

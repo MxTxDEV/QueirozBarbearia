@@ -3,6 +3,7 @@ import {
   AUTOMATION_KINDS,
   DEFAULT_FOOTER_TEXT,
   applyFooter,
+  fixConfirmLinkMisuse,
   DEFAULT_RULES,
   KIND_DEFS,
   describeOffset,
@@ -106,5 +107,20 @@ describe("rodapé com o link de agendamento", () => {
       expect(KIND_DEFS[kind].variables.some((v) => v.key === "link_agendamento")).toBe(true);
       expect(validateTemplate(kind, `${KIND_DEFS[kind].defaultTemplate}\n{link_agendamento}`)).toBeNull();
     }
+  });
+});
+
+describe("fixConfirmLinkMisuse", () => {
+  const tpl = "Olá, {nome}!\n\n✅ Confirme seu horário com um toque:\n{link_agendamento}\n\nAté já";
+  it("troca o link de agendar pelo de confirmar quando a mensagem tem o link do agendamento", () => {
+    expect(fixConfirmLinkMisuse(tpl, { confirmacao: true, confirmacoes: false })).toBe("Olá, {nome}!\n\n{confirmacao}\n\nAté já");
+  });
+  it("no lembrete da manhã usa {confirmacoes}", () => {
+    expect(fixConfirmLinkMisuse(tpl, { confirmacao: false, confirmacoes: true })).toContain("{confirmacoes}");
+  });
+  it("não mexe em link de agendar legítimo nem quando não há link de confirmação", () => {
+    const ok = "Agende de novo: {link_agendamento}";
+    expect(fixConfirmLinkMisuse(ok, { confirmacao: true, confirmacoes: false })).toBe(ok);
+    expect(fixConfirmLinkMisuse(tpl, { confirmacao: false, confirmacoes: false })).toBe(tpl);
   });
 });
