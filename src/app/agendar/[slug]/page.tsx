@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { getCurrentCustomer } from "@/lib/customer-auth";
 import { MapPin, Scissors, Users, Clock, CalendarPlus, CalendarCheck } from "lucide-react";
 import { resolvePublicCompany } from "@/lib/data/public-companies";
 import { CompanyUnavailable } from "@/components/company-unavailable";
@@ -42,6 +43,11 @@ export default async function CompanyBookingLandingPage({ params }: Props) {
   }
 
   const { company } = resolution;
+
+  // Cliente que já entrou (cadastro único): o link da barbearia abre direto nos horários dele, com confirmar/cancelar.
+  // Quem ainda não entrou vê esta página, com os botões de agendar e de "Meus horários".
+  const customer = await getCurrentCustomer();
+  if (customer && customer.companyId === company.id) redirect(`/portal/${company.slug}/appointments`);
   const location = [company.neighborhood, company.city, company.state].filter(Boolean).join(", ");
   const mapsUrl =
     company.latitude != null && company.longitude != null
