@@ -118,7 +118,7 @@ export default async function CompanyBookingLandingPage({ params }: Props) {
           </Button>
         </Link>
         <Link href={`/portal/${company.slug}/login?next=appointments`} className="mt-3 block">
-          <Button size="lg" variant="outline" className="w-full">
+          <Button size="lg" variant="accent" className="w-full">
             <CalendarCheck className="h-5 w-5 shrink-0" /> Meus horários / Confirmar meu horário
           </Button>
         </Link>

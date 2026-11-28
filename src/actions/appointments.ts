@@ -511,8 +511,9 @@ export async function cancelAppointmentCore(
 export async function completeAppointmentAction(appointmentId: string): Promise<ActionResult> {
   try {
     const user = await requireAdminContext();
+    // "Não compareceu" também pode virar concluído: o cliente apareceu depois e foi atendido.
     const result = await prisma.appointment.updateMany({
-      where: { id: appointmentId, companyId: user.companyId, status: { in: ["PENDING", "CONFIRMED"] } },
+      where: { id: appointmentId, companyId: user.companyId, status: { in: ["PENDING", "CONFIRMED", "NO_SHOW"] } },
       data: { status: "COMPLETED", completedAt: new Date() },
     });
     if (result.count === 0) {
@@ -524,6 +525,54 @@ export async function completeAppointmentAction(appointmentId: string): Promise<
     }
     await logAudit({ companyId: user.companyId, userId: user.id, action: "appointment_completed", entityType: "appointment", entityId: appointmentId, appointmentId });
     revalidatePath("/admin/appointments");
+    return actionSuccess();
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/**
+ * Volta atrás de "Não compareceu" ou de "Concluído" (sem pagamento): o agendamento volta a ficar
+ * confirmado/pendente. Se o horário já foi ocupado por outro cliente nesse meio tempo, avisa em vez de duplicar.
+ */
+export async function reopenAppointmentAction(appointmentId: string): Promise<ActionResult> {
+  try {
+    const user = await requireAdminContext();
+    const appt = await prisma.appointment.findFirst({
+      where: { id: appointmentId, companyId: user.companyId },
+      include: { payments: { select: { id: true }, take: 1 } },
+    });
+    if (!appt) return actionError(new Error("Agendamento não encontrado."));
+    if (appt.status === "PENDING" || appt.status === "CONFIRMED") return actionSuccess();
+    if (appt.status !== "NO_SHOW" && appt.status !== "COMPLETED") {
+      return actionError(new Error("Só dá pra voltar atrás de um agendamento com falta ou concluído."));
+    }
+    if (appt.status === "COMPLETED" && appt.payments.length > 0) {
+      return actionError(new Error("Este atendimento já tem pagamento registrado. Corrija o pagamento em vez de reabrir."));
+    }
+    const conflict = await hasSchedulingConflict({
+      barberId: appt.barberId,
+      startTime: appt.startTime,
+      endTime: appt.endTime,
+      excludeAppointmentId: appt.id,
+      allowOutsideHours: true,
+    });
+    if (conflict) {
+      return actionError(new Error("Esse horário já foi ocupado por outro cliente. Use 'Compareceu' para concluir o atendimento mesmo assim."));
+    }
+    const target = appt.confirmedAt || appt.clientConfirmedAt ? "CONFIRMED" : "PENDING";
+    await prisma.appointment.update({ where: { id: appt.id }, data: { status: target, completedAt: null } });
+    await logAudit({
+      companyId: user.companyId,
+      userId: user.id,
+      action: "appointment_reopened",
+      entityType: "appointment",
+      entityId: appt.id,
+      appointmentId: appt.id,
+      metadata: { from: appt.status, to: target },
+    });
+    revalidatePath("/admin/appointments");
+    revalidatePath("/portal/[company]", "layout");
     return actionSuccess();
   } catch (error) {
     return actionError(error);

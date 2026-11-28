@@ -15,10 +15,34 @@ import type { PaymentMethod, RecurrenceType } from "@prisma/client";
 const paymentMethodEnum = z.enum(["PIX", "CASH", "CREDIT_CARD", "DEBIT_CARD", "OTHER"]);
 
 const paymentSchema = z.object({
-  amount: z.coerce.number().positive("Informe um valor válido."),
-  paymentMethod: paymentMethodEnum,
   paidAt: z.string().min(1, "Informe a data do pagamento."),
 });
+
+/** Uma ou mais formas de pagamento do mesmo atendimento (ex.: R$ 10 em dinheiro + R$ 15 no Pix). */
+const paymentPartsSchema = z
+  .array(
+    z.object({
+      amount: z.coerce.number().positive("Informe um valor válido em cada forma de pagamento.").max(1_000_000, "Valor inválido."),
+      paymentMethod: paymentMethodEnum,
+    })
+  )
+  .min(1, "Informe ao menos uma forma de pagamento.")
+  .max(6, "No máximo 6 formas de pagamento.");
+
+function parsePaymentParts(formData: FormData) {
+  const raw = formData.get("payments");
+  if (typeof raw === "string" && raw.trim() !== "") {
+    let json: unknown;
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      throw new Error("Formas de pagamento inválidas.");
+    }
+    return paymentPartsSchema.parse(json);
+  }
+  // Compatibilidade: formulário antigo, com uma forma só.
+  return paymentPartsSchema.parse([{ amount: formData.get("amount"), paymentMethod: formData.get("paymentMethod") }]);
+}
 
 /** Serviço extra feito na hora (ex: o cliente cortou e resolveu fazer a barba), com o valor cobrado. */
 const extraServicesSchema = z
@@ -49,11 +73,8 @@ export async function registerPaymentAction(
 ): Promise<ActionResult> {
   try {
     const user = await requireAdminContext();
-    const data = paymentSchema.parse({
-      amount: formData.get("amount"),
-      paymentMethod: formData.get("paymentMethod"),
-      paidAt: formData.get("paidAt"),
-    });
+    const data = paymentSchema.parse({ paidAt: formData.get("paidAt") });
+    const parts = parsePaymentParts(formData);
 
     const extras = parseExtras(formData.get("extras"));
 
@@ -100,31 +121,34 @@ export async function registerPaymentAction(
       ...(extras.length
         ? [prisma.appointment.update({ where: { id: appointmentId }, data: { totalPrice: { increment: extrasTotal } } })]
         : []),
-      prisma.payment.create({
-        data: {
-          companyId: user.companyId,
-          appointmentId,
-          customerId: appointment.customerId ?? undefined,
-          amount: data.amount,
-          paymentMethod: data.paymentMethod,
-          paidAt,
-        },
-      }),
-      prisma.financialTransaction.create({
-        data: {
-          companyId: user.companyId,
-          type: "INCOME",
-          category: "Serviços",
-          description: `Pagamento — ${appointmentClientName(appointment)}`,
-          amount: data.amount,
-          transactionDate: paidAt,
-          paymentMethod: data.paymentMethod,
-          appointmentId,
-          barberId: appointment.barberId,
-          customerId: appointment.customerId ?? undefined,
-          status: "PAID",
-        },
-      }),
+      // Cada forma de pagamento vira um pagamento e uma receita no financeiro (para ver o que entrou, e como entrou).
+      ...parts.flatMap((part) => [
+        prisma.payment.create({
+          data: {
+            companyId: user.companyId,
+            appointmentId,
+            customerId: appointment.customerId ?? undefined,
+            amount: part.amount,
+            paymentMethod: part.paymentMethod,
+            paidAt,
+          },
+        }),
+        prisma.financialTransaction.create({
+          data: {
+            companyId: user.companyId,
+            type: "INCOME",
+            category: "Serviços",
+            description: `Pagamento — ${appointmentClientName(appointment)}`,
+            amount: part.amount,
+            transactionDate: paidAt,
+            paymentMethod: part.paymentMethod,
+            appointmentId,
+            barberId: appointment.barberId,
+            customerId: appointment.customerId ?? undefined,
+            status: "PAID",
+          },
+        }),
+      ]),
     ]);
 
     await logAudit({
@@ -135,8 +159,8 @@ export async function registerPaymentAction(
       entityId: appointmentId,
       appointmentId,
       metadata: {
-        amount: data.amount,
-        paymentMethod: data.paymentMethod,
+        amount: parts.reduce((sum, part) => sum + part.amount, 0),
+        parts,
         ...(extras.length ? { extraServices: extras.map((e) => ({ ...e, name: servicesById.get(e.serviceId)!.name })) } : {}),
       },
     });
@@ -156,18 +180,20 @@ export async function registerPaymentAction(
 const editPaymentsSchema = z
   .array(
     z.object({
-      id: z.string().min(1),
+      /** Ausente = forma de pagamento nova (adicionada na edição). */
+      id: z.string().min(1).optional(),
       amount: z.coerce.number().positive("Informe um valor válido.").max(1_000_000, "Valor inválido."),
       paymentMethod: paymentMethodEnum,
       paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data do pagamento inválida."),
     })
   )
-  .min(1)
-  .max(20);
+  .min(1, "Deixe ao menos uma forma de pagamento.")
+  .max(6, "No máximo 6 formas de pagamento.");
 
 /**
- * Corrige o pagamento já registrado de um agendamento (valor, forma e data). Atualiza o pagamento e a receita
- * correspondente no financeiro, para o faturamento, as metas e os relatórios acompanharem o novo valor.
+ * Corrige o(s) pagamento(s) já registrado(s) de um agendamento: valor, forma e data de cada um, mais incluir outra
+ * forma de pagamento ou tirar uma. Atualiza o pagamento e a receita correspondente no financeiro, para o
+ * faturamento, as metas e os relatórios acompanharem.
  */
 export async function updateAppointmentPaymentsAction(
   appointmentId: string,
@@ -193,37 +219,72 @@ export async function updateAppointmentPaymentsAction(
     if (user.role === "BARBER" && appointment.barberId !== user.barberId) {
       return actionError(new Error("Você só pode alterar o pagamento dos seus próprios atendimentos."));
     }
+    const existingIds = new Set(appointment.payments.map((p) => p.id));
+    if (edits.some((e) => e.id && !existingIds.has(e.id))) return actionError(new Error("Pagamento não encontrado neste agendamento."));
 
     const ledger = await prisma.financialTransaction.findMany({
       where: { companyId: user.companyId, appointmentId, type: "INCOME", status: "PAID" },
       orderBy: { createdAt: "asc" },
     });
     const usedLedger = new Set<string>();
-    const changes: { paymentId: string; from: { amount: number; paymentMethod: string }; to: { amount: number; paymentMethod: string } }[] = [];
-    const ops = [];
-
-    for (const edit of edits) {
-      const payment = appointment.payments.find((p) => p.id === edit.id);
-      if (!payment) return actionError(new Error("Pagamento não encontrado neste agendamento."));
-
-      const sameDay = payment.paidAt.toISOString().slice(0, 10) === edit.paidAt;
-      const paidAt = sameDay ? payment.paidAt : new Date(edit.paidAt);
-      if (Number(payment.amount) === edit.amount && payment.paymentMethod === edit.paymentMethod && sameDay) continue;
-
-      // Receita do pagamento: a que bate com os valores antigos; se não achar, a primeira ainda não usada.
+    /** Receita do pagamento: a que bate com os valores antigos; se não achar, a primeira ainda não usada. */
+    const ledgerFor = (payment: { amount: unknown; paymentMethod: string }) => {
       const entry =
         ledger.find((l) => !usedLedger.has(l.id) && Number(l.amount) === Number(payment.amount) && l.paymentMethod === payment.paymentMethod) ??
         ledger.find((l) => !usedLedger.has(l.id));
       if (entry) usedLedger.add(entry.id);
+      return entry;
+    };
+
+    const changes: unknown[] = [];
+    const ops = [];
+    const keptIds = new Set(edits.filter((e) => e.id).map((e) => e.id as string));
+
+    // Formas de pagamento tiradas na edição: saem o pagamento e a receita dele.
+    for (const payment of appointment.payments.filter((p) => !keptIds.has(p.id))) {
+      const entry = ledgerFor(payment);
+      ops.push(prisma.payment.delete({ where: { id: payment.id } }));
+      if (entry) ops.push(prisma.financialTransaction.delete({ where: { id: entry.id } }));
+      changes.push({ removed: { id: payment.id, amount: Number(payment.amount), paymentMethod: payment.paymentMethod } });
+    }
+
+    for (const edit of edits) {
+      const payment = edit.id ? appointment.payments.find((p) => p.id === edit.id) : undefined;
+      if (!payment) {
+        // Forma de pagamento nova.
+        const paidAt = new Date(edit.paidAt);
+        ops.push(
+          prisma.payment.create({
+            data: { companyId: user.companyId, appointmentId, customerId: appointment.customerId ?? undefined, amount: edit.amount, paymentMethod: edit.paymentMethod, paidAt },
+          }),
+          prisma.financialTransaction.create({
+            data: {
+              companyId: user.companyId,
+              type: "INCOME",
+              category: "Serviços",
+              description: `Pagamento — ${appointmentClientName(appointment)}`,
+              amount: edit.amount,
+              transactionDate: paidAt,
+              paymentMethod: edit.paymentMethod,
+              appointmentId,
+              barberId: appointment.barberId,
+              customerId: appointment.customerId ?? undefined,
+              status: "PAID",
+            },
+          })
+        );
+        changes.push({ added: { amount: edit.amount, paymentMethod: edit.paymentMethod } });
+        continue;
+      }
+
+      const sameDay = payment.paidAt.toISOString().slice(0, 10) === edit.paidAt;
+      const paidAt = sameDay ? payment.paidAt : new Date(edit.paidAt);
+      const entry = ledgerFor(payment);
+      if (Number(payment.amount) === edit.amount && payment.paymentMethod === edit.paymentMethod && sameDay) continue;
 
       ops.push(prisma.payment.update({ where: { id: payment.id }, data: { amount: edit.amount, paymentMethod: edit.paymentMethod, paidAt } }));
       if (entry) {
-        ops.push(
-          prisma.financialTransaction.update({
-            where: { id: entry.id },
-            data: { amount: edit.amount, paymentMethod: edit.paymentMethod, transactionDate: paidAt },
-          })
-        );
+        ops.push(prisma.financialTransaction.update({ where: { id: entry.id }, data: { amount: edit.amount, paymentMethod: edit.paymentMethod, transactionDate: paidAt } }));
       } else {
         ops.push(
           prisma.financialTransaction.create({
