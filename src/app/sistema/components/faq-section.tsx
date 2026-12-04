@@ -6,12 +6,12 @@ import { Reveal } from "@/app/admin/dashboard/components/reveal";
 
 const FAQ_ITEMS = [
   {
-    q: "O que é o iCortes?",
+    q: "O que é o iDCortes?",
     a: "Um sistema completo de gestão para barbearias: agenda, clientes, barbeiros, financeiro, PDV e relatórios em um só lugar.",
   },
   {
     q: "Preciso instalar alguma coisa?",
-    a: "Não. O iCortes funciona direto no navegador, em qualquer computador ou celular. Se preferir, dá pra adicionar um atalho na tela inicial do celular, mas isso é opcional.",
+    a: "Não. O iDCortes funciona direto no navegador, em qualquer computador ou celular. Se preferir, dá pra adicionar um atalho na tela inicial do celular, mas isso é opcional.",
   },
   {
     q: "Posso cadastrar vários barbeiros?",
@@ -27,7 +27,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Existe teste grátis?",
-    a: "Sim. Fale com a gente pelo WhatsApp e comece a testar o iCortes na sua barbearia.",
+    a: "Sim. Fale com a gente pelo WhatsApp e comece a testar o iDCortes na sua barbearia.",
   },
   {
     q: "Funciona no celular?",

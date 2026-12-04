@@ -7,10 +7,10 @@ import { useTheme } from "./theme-provider";
 // Proporção nativa de cada arquivo (largura/altura) — os dois variantes vêm
 // de recortes com enquadramento levemente diferente, então cada um calcula
 // sua própria largura a partir da altura pedida (evita esticar/distorcer).
-const ASPECT_RATIO = { light: 554 / 228, dark: 364 / 172 };
+const ASPECT_RATIO = { light: 680 / 228, dark: 451 / 172 };
 
 /**
- * Logotipo oficial da plataforma (iCortes) — usado nas telas sem uma empresa
+ * Logotipo oficial da plataforma (iDCortes) — usado nas telas sem uma empresa
  * específica em contexto (landing page, login, sidebar do admin antes de
  * resolver a logo da empresa). "light" (traço claro) é para uso sobre
  * fundos escuros; "dark" (traço original, escuro) é para uso sobre fundos
@@ -32,8 +32,8 @@ export function BrandLogo({
   const width = Math.round(height * ASPECT_RATIO[resolvedVariant]);
   return (
     <Image
-      src={resolvedVariant === "light" ? "/logo-icortes-light.png" : "/logo-icortes-dark.png"}
-      alt="iCortes"
+      src={resolvedVariant === "light" ? "/logo-idcortes-light.png" : "/logo-idcortes-dark.png"}
+      alt="iDCortes"
       width={width}
       height={height}
       className={cn("object-contain", className)}

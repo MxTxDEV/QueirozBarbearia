@@ -27,7 +27,7 @@ export function Hero() {
 
           <Reveal delayMs={160}>
             <p className="mt-6 max-w-xl text-lg text-[var(--ic-muted)]">
-              O iCortes reúne agendamentos, clientes, barbeiros, financeiro e resultados em um só lugar. Menos improviso. Mais controle. Mais tempo para
+              O iDCortes reúne agendamentos, clientes, barbeiros, financeiro e resultados em um só lugar. Menos improviso. Mais controle. Mais tempo para
               crescer.
             </p>
           </Reveal>
@@ -55,7 +55,7 @@ export function Hero() {
         </div>
 
         <Reveal delayMs={200} className="relative">
-          {/* Janela do produto: dashboard real do iCortes — flutua devagar e continuamente */}
+          {/* Janela do produto: dashboard real do iDCortes — flutua devagar e continuamente */}
           <div className="ic-anim-float-screen relative rounded-2xl border border-[var(--ic-border-strong)] bg-[var(--ic-card)] p-2 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.7)] sm:p-2.5">
             <div className="flex items-center gap-1.5 px-2 py-2">
               <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
@@ -65,7 +65,7 @@ export function Hero() {
             <div className="overflow-hidden rounded-lg border border-[var(--ic-border)]">
               <Image
                 src="/marketing/screenshot-dashboard.png"
-                alt="Dashboard do iCortes mostrando faturamento, atendimentos e evolução de receita"
+                alt="Dashboard do iDCortes mostrando faturamento, atendimentos e evolução de receita"
                 width={2000}
                 height={1125}
                 priority
@@ -79,7 +79,7 @@ export function Hero() {
             <div className="overflow-hidden rounded-[1rem] border border-[var(--ic-border)]">
               <Image
                 src="/marketing/screenshot-mobile.png"
-                alt="iCortes no celular, com o dashboard adaptado pra tela pequena"
+                alt="iDCortes no celular, com o dashboard adaptado pra tela pequena"
                 width={780}
                 height={1688}
                 className="h-auto w-full"

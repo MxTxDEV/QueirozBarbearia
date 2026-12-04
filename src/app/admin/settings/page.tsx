@@ -53,7 +53,7 @@ export default async function SettingsPage() {
           </CardHeader>
           <CardContent>
             <SettingsForm
-              systemName={systemNameSetting?.value ?? "iCortes"}
+              systemName={systemNameSetting?.value ?? "iDCortes"}
               currentLogoUrl={currentLogoUrl}
               externalLogoUrl={externalLogoUrl}
             />

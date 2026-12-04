@@ -1,6 +1,6 @@
 {
-  "name": "iCortes",
-  "short_name": "iCortes",
+  "name": "iDCortes",
+  "short_name": "iDCortes",
   "description": "Gestão completa para barbearias: agenda, clientes, financeiro e equipe.",
   "start_url": "/admin/dashboard",
   "display": "standalone",

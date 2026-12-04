@@ -16,7 +16,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/">) {
       isAdmin={user.role === "ADMIN"}
       unreadCount={unreadCount}
       impersonatedBy={user.impersonatedBy}
-      companyName={user.companyName ?? "iCortes"}
+      companyName={user.companyName ?? "iDCortes"}
       companyLogoUrl={user.companyLogoUrl}
       notifications={notifications.map((n) => ({
         id: n.id,

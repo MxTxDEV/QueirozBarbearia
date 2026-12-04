@@ -16,7 +16,7 @@ export function FinalCta() {
             <br />
             Ou começar a ser administrada <span className="text-[var(--ic-red)]">como um negócio.</span>
           </h2>
-          <p className="mx-auto mt-5 max-w-md text-[var(--ic-muted)]">Comece a organizar sua operação com o iCortes.</p>
+          <p className="mx-auto mt-5 max-w-md text-[var(--ic-muted)]">Comece a organizar sua operação com o iDCortes.</p>
           <a
             href={SALES_WHATSAPP_URL}
             target="_blank"

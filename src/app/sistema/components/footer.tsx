@@ -69,7 +69,7 @@ export function Footer() {
         </div>
 
         <div className="mt-14 border-t border-[var(--ic-border)] pt-8">
-          <p className="text-xs text-[var(--ic-muted-dark)]">© 2026 iCortes. Todos os direitos reservados.</p>
+          <p className="text-xs text-[var(--ic-muted-dark)]">© 2026 iDCortes. Todos os direitos reservados.</p>
         </div>
       </div>
     </footer>

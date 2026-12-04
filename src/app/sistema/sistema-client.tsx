@@ -27,7 +27,7 @@ export function SistemaClient() {
         text="Seus horários organizados, sua equipe sincronizada e seus clientes recebendo os lembretes certos."
         bullets={["Visão por dia, semana ou mês", "Conflitos de horário bloqueados automaticamente", "Status de cada atendimento em tempo real"]}
         imageSrc="/marketing/screenshot-agenda.png"
-        imageAlt="Calendário mensal do iCortes com os agendamentos de todos os barbeiros"
+        imageAlt="Calendário mensal do iDCortes com os agendamentos de todos os barbeiros"
         imageWidth={2000}
         imageHeight={1094}
       />
@@ -38,7 +38,7 @@ export function SistemaClient() {
         text="Saiba quanto sua barbearia vende, quanto cada profissional produz e onde está o dinheiro do seu negócio."
         bullets={["Entradas e saídas separadas por categoria", "Ticket médio e faturamento sempre à vista", "Histórico completo de cada transação"]}
         imageSrc="/marketing/screenshot-financeiro.png"
-        imageAlt="Tela financeira do iCortes mostrando saldo do período, receitas por categoria e transações"
+        imageAlt="Tela financeira do iDCortes mostrando saldo do período, receitas por categoria e transações"
         imageWidth={2000}
         imageHeight={1094}
         reverse
@@ -51,7 +51,7 @@ export function SistemaClient() {
         text="Cada profissional sabe o que precisa fazer. Você sabe onde precisa agir."
         bullets={["Agenda e horário de trabalho individuais", "Desempenho e faturamento por barbeiro", "Metas acompanhadas em tempo real"]}
         imageSrc="/marketing/screenshot-dashboard.png"
-        imageAlt="Dashboard do iCortes com faturamento e receita por serviço, usado para acompanhar o desempenho da equipe"
+        imageAlt="Dashboard do iDCortes com faturamento e receita por serviço, usado para acompanhar o desempenho da equipe"
         imageWidth={2000}
         imageHeight={1125}
       />

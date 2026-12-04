@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
-  Identidade iCortes: preto profundo (#080B0B) como base, branco suave
+  Identidade iDCortes: preto profundo (#080B0B) como base, branco suave
   (#F5F5F5) para tipografia e vermelho (#E11D24) como cor de marca — sobre
   superfícies em cinza escuro (#1F1F1F e derivados). Estilo visual: premium,
   minimalista, com vidro discreto e bordas sutis.
@@ -27,7 +27,7 @@
   --primary-light: #ffffff;
   --primary-dark: #c9cccc;
 
-  /* Marca iCortes. --secondary-dark é o fundo de botão sólido (texto
+  /* Marca iDCortes. --secondary-dark é o fundo de botão sólido (texto
      branco sobre ele fecha >= 4.5:1, mesmo com hover:brightness-110);
      --secondary-light é a versão para TEXTO sobre fundo escuro. */
   --secondary: #e11d24;

@@ -35,7 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     ...(base ? { metadataBase: new URL(base) } : {}),
     title: "Queiroz Barbearia | Agendamento online",
-    description: "Agende seu horário na Queiroz Barbearia. Gestão completa com iCortes.",
+    description: "Agende seu horário na Queiroz Barbearia. Gestão completa com iDCortes.",
     manifest: "/manifest.json",
   };
 }

@@ -11,7 +11,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
  * oferece um jeito real de falar com a gente.
  */
 export function SimpleInfoPage({ title, children }: { title: string; children: React.ReactNode }) {
-  const whatsappUrl = "https://wa.me/5531997184670?text=" + encodeURIComponent("Olá! Vim pelo site do iCortes e queria falar com vocês.");
+  const whatsappUrl = "https://wa.me/5531997184670?text=" + encodeURIComponent("Olá! Vim pelo site do iDCortes e queria falar com vocês.");
 
   return (
     <div className="ic-landing min-h-screen">
