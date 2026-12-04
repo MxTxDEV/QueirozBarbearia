@@ -40,6 +40,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # morto pelo kernel (OOM) sem mensagem de erro — o Coolify só mostra
 # "exit code 255". Com o teto, o V8 coleta lixo antes de estourar.
 ENV NODE_OPTIONS=--max-old-space-size=1536
+# Swap: não dá para criar aqui (é do kernel do servidor, não da imagem). Se o build ainda for morto por falta de
+# memória, rode UMA vez no servidor: sudo bash scripts/setup-swap.sh   (cria 2GB de swap e mantém após reiniciar).
 
 RUN pnpm build
 
