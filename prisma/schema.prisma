@@ -154,6 +154,8 @@ enum WhatsappStatus {
   SENT
   DELIVERED
   FAILED
+  /// Programada para sair mais tarde (ver scheduledFor).
+  SCHEDULED
 }
 
 enum SaleStatus {
@@ -1098,12 +1100,19 @@ model WhatsappMessage {
   providerMessageId String?           @map("provider_message_id")
   errorMessage      String?           @map("error_message")
   createdAt         DateTime          @default(now()) @map("created_at")
+  /// SCHEDULED: quando deve sair (relógio da barbearia, guardado como UTC — igual aos horários dos agendamentos).
+  scheduledFor      DateTime?         @map("scheduled_for")
+  /// FAILED: quando foi reenviada/reprogramada (some da lista de falhas pendentes).
+  retriedAt         DateTime?         @map("retried_at")
+  /// Mensagem nova que nasceu do reenvio de uma que falhou.
+  retryOfId         String?           @map("retry_of_id")
 
   company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
   @@index([companyId, createdAt])
+  @@index([status, scheduledFor])
   @@index([customerId])
   @@map("whatsapp_messages")
 }

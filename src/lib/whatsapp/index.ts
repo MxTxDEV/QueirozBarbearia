@@ -86,6 +86,9 @@ function getProvider(companyId: string): WhatsAppProvider {
   return cachedSharedProvider;
 }
 
+/** Provedor de WhatsApp da empresa (usado também pelo reenvio/envio programado de mensagens). */
+export const getWhatsappProvider = getProvider;
+
 export type WhatsappStatus = {
   /** Provedor selecionado via WHATSAPP_PROVIDER, mesmo que ainda mal configurado. */
   configuredKind: "mock" | "cloud_api" | "evolution";

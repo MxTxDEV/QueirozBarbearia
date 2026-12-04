@@ -52,7 +52,7 @@ export function AdminShell({
       )}
       <div className="flex min-h-0 flex-1">
       {/* Sidebar - desktop (fixa: acompanha a rolagem da página) */}
-      <aside className="glass sticky top-0 hidden h-full w-64 shrink-0 md:flex md:flex-col">
+      <aside className="glass sticky top-0 hidden h-screen w-64 shrink-0 self-start md:flex md:flex-col">
         <div className="flex h-16 items-center border-b px-5">
           <CompanyLogo logoUrl={companyLogoUrl} name={companyName} height={26} />
         </div>

@@ -3,6 +3,7 @@ import { sendDueAppointmentReminders } from "@/lib/appointment-reminders";
 import { sendMonthlyRecurrenceNotices } from "@/lib/monthly-recurrence-notices";
 import { expireDueWaitlistHolds } from "@/lib/waitlist-engine";
 import { generateProgressiveOccurrences } from "@/lib/recurring-engine";
+import { sendDueScheduledMessages } from "@/lib/whatsapp/retry";
 import { linkExistingCustomersOnce } from "@/lib/customer-link-job";
 import { extendExistingRecurrencesOnce } from "@/lib/recurrence-extension-job";
 import { checkOverdueExpensesAndNotify } from "@/lib/overdue-expenses";
@@ -38,6 +39,7 @@ export async function runSchedulerTick(options: { slow: boolean }) {
   await job("lembretes", sendDueAppointmentReminders);
   // Carimba logo após os lembretes: é o que a tela WhatsApp mostra como "agendador em dia".
   await job("registro de execução", () => markSchedulerRun());
+  await job("mensagens programadas", () => sendDueScheduledMessages());
   await job("avisos mensais de recorrência", () => sendMonthlyRecurrenceNotices({ limit: 5 }));
   await job("reservas vencidas da lista de espera", expireDueWaitlistHolds);
   if (options.slow) {

@@ -11,6 +11,8 @@ import { listAutomations } from "@/lib/whatsapp/automations";
 import { loadMessageSettings, resolveBookingLink } from "@/lib/whatsapp/message-settings";
 import Link from "next/link";
 import { SchedulerNotice } from "./scheduler-notice";
+import { FailedMessages } from "./failed-messages";
+import { isResendable } from "@/lib/whatsapp/retry";
 
 /**
  * Sempre dinâmica: a página consulta o estado da conexão do WhatsApp em
@@ -54,7 +56,7 @@ export default async function WhatsappSettingsPage({ searchParams }: { searchPar
   }
 
   const status = await whatsappConnectionStatus(user.companyId);
-  const [messages, sentCount, failedCount, lastMessage] = await Promise.all([
+  const [messages, sentCount, failedCount, lastMessage, failedPending, scheduledRows] = await Promise.all([
     prisma.whatsappMessage.findMany({
       where: { companyId: user.companyId },
       orderBy: { createdAt: "desc" },
@@ -62,8 +64,24 @@ export default async function WhatsappSettingsPage({ searchParams }: { searchPar
       include: { customer: true },
     }),
     prisma.whatsappMessage.count({ where: { companyId: user.companyId, status: "SENT" } }),
-    prisma.whatsappMessage.count({ where: { companyId: user.companyId, status: "FAILED" } }),
-    prisma.whatsappMessage.findFirst({ where: { companyId: user.companyId }, orderBy: { createdAt: "desc" } }),
+    prisma.whatsappMessage.count({ where: { companyId: user.companyId, status: "FAILED", retriedAt: null } }),
+    prisma.whatsappMessage.findFirst({ where: { companyId: user.companyId, status: { not: "SCHEDULED" } }, orderBy: { createdAt: "desc" } }),
+    canEditMessages
+      ? prisma.whatsappMessage.findMany({
+          where: { companyId: user.companyId, status: "FAILED", retriedAt: null, direction: "OUTBOUND" },
+          orderBy: { createdAt: "desc" },
+          take: 100,
+          include: { customer: true },
+        })
+      : Promise.resolve([]),
+    canEditMessages
+      ? prisma.whatsappMessage.findMany({
+          where: { companyId: user.companyId, status: "SCHEDULED" },
+          orderBy: { scheduledFor: "asc" },
+          take: 100,
+          include: { customer: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   return (
@@ -115,6 +133,25 @@ export default async function WhatsappSettingsPage({ searchParams }: { searchPar
         </Card>
       </div>
 
+      {canEditMessages && (
+        <FailedMessages
+          failed={failedPending.map((m) => ({
+            id: m.id,
+            when: `${formatDate(m.createdAt)} ${formatTime(m.createdAt)}`,
+            to: m.customer?.fullName ?? m.phone,
+            message: m.message,
+            error: m.errorMessage,
+            resendable: isResendable(m.message),
+          }))}
+          scheduled={scheduledRows.map((m) => ({
+            id: m.id,
+            to: m.customer?.fullName ?? m.phone,
+            message: m.message,
+            sendAt: m.scheduledFor ? `${formatDate(m.scheduledFor)} ${formatTime(m.scheduledFor)}` : "—",
+          }))}
+        />
+      )}
+
       {status.configuredKind === "evolution" && (
         <WhatsappQrConnectPanel connected={status.connected} connectedNumber={status.connectedNumber} />
       )}
@@ -152,8 +189,16 @@ export default async function WhatsappSettingsPage({ searchParams }: { searchPar
                   {m.message}
                 </TableCell>
                 <TableCell>
-                  <Badge variant={m.status === "SENT" || m.status === "DELIVERED" ? "success" : m.status === "FAILED" ? "danger" : "warning"}>
-                    {m.status}
+                  <Badge variant={m.status === "SENT" || m.status === "DELIVERED" ? "success" : m.status === "FAILED" && !m.retriedAt ? "danger" : "warning"}>
+                    {m.status === "SENT" || m.status === "DELIVERED"
+                      ? "Enviada"
+                      : m.status === "FAILED"
+                        ? m.retriedAt
+                          ? "Falhou (reenviada)"
+                          : "Falhou"
+                        : m.status === "SCHEDULED"
+                          ? `Programada${m.scheduledFor ? ` ${formatDate(m.scheduledFor)} ${formatTime(m.scheduledFor)}` : ""}`
+                          : "Enviando"}
                   </Badge>
                 </TableCell>
               </TableRow>
