@@ -33,3 +33,29 @@ export function explainWhatsappFailure(raw: string | null | undefined): Whatsapp
   }
   return { kind: "other", blocksResend: false, text: raw };
 }
+
+/** Códigos de login do cliente ficam mascarados no histórico (••••••): não dá para reenviar, o cliente pede outro. */
+export function isResendable(message: string) {
+  return !message.includes("••••••");
+}
+
+/** Minutos de espera antes de cada nova tentativa automática (1ª, 2ª, 3ª). Depois disso a falha fica na lista para a pessoa tratar. */
+export const AUTO_RETRY_DELAYS_MIN = [2, 10, 30] as const;
+
+/**
+ * Falhas passageiras (WhatsApp caiu e voltou, servidor reiniciando, sessão instável) são reenviadas sozinhas.
+ * `attempt` = quantas novas tentativas automáticas esta mensagem já teve. Número sem WhatsApp, código de login
+ * mascarado e erros desconhecidos nunca entram: repetir não muda nada.
+ */
+export function autoRetryDelayMinutes(rawError: string | null | undefined, message: string, attempt: number): number | null {
+  const why = explainWhatsappFailure(rawError);
+  if (!why || !["disconnected", "provider", "unreachable"].includes(why.kind)) return null;
+  if (!isResendable(message)) return null;
+  return AUTO_RETRY_DELAYS_MIN[attempt] ?? null;
+}
+
+/** Erros que costumam passar numa segunda tentativa imediata (usado dentro do provedor, antes de dar a mensagem como falha). */
+export function isTransientSendError(rawError: string): boolean {
+  const kind = explainWhatsappFailure(rawError)?.kind;
+  return kind === "disconnected" || kind === "provider" || kind === "unreachable" || /^HTTP 5\d\d/.test(rawError);
+}

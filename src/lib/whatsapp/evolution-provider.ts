@@ -1,5 +1,9 @@
 import type { WhatsAppProvider, WhatsappSendResult } from "./types";
 import { describeFetchError } from "./evolution-client";
+import { isTransientSendError } from "./failure";
+
+const RETRY_PAUSE_MS = 2000;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Adapter para o Evolution API (self-hosted, baseado em Baileys). Requer
@@ -14,7 +18,15 @@ export class EvolutionApiWhatsAppProvider implements WhatsAppProvider {
     private readonly instanceName: string
   ) {}
 
+  /** Uma segunda tentativa na hora para falhas passageiras; se ainda assim falhar, o sistema reprograma o envio (auto-retry.ts). */
   async sendMessage(phone: string, message: string): Promise<WhatsappSendResult> {
+    const first = await this.attempt(phone, message);
+    if (first.ok || !first.errorMessage || !isTransientSendError(first.errorMessage)) return first;
+    await sleep(RETRY_PAUSE_MS);
+    return this.attempt(phone, message);
+  }
+
+  private async attempt(phone: string, message: string): Promise<WhatsappSendResult> {
     try {
       const res = await fetch(`${this.apiUrl}/message/sendText/${this.instanceName}`, {
         method: "POST",

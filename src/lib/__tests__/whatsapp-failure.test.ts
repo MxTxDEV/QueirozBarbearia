@@ -24,3 +24,28 @@ describe("explainWhatsappFailure", () => {
     expect(explainWhatsappFailure(null)).toBeNull();
   });
 });
+
+import { autoRetryDelayMinutes, isResendable, isTransientSendError } from "@/lib/whatsapp/failure";
+
+describe("tentativas automáticas", () => {
+  const closed = 'HTTP 500: {"status":500,"error":"Internal Server Error","response":{"message":"Connection Closed"}}';
+  const noWpp = 'HTTP 400: {"response":{"message":[{"exists":false}]}}';
+
+  it("falha passageira é reprogramada em 2, 10 e 30 min e depois para", () => {
+    expect(autoRetryDelayMinutes(closed, "Olá!", 0)).toBe(2);
+    expect(autoRetryDelayMinutes(closed, "Olá!", 1)).toBe(10);
+    expect(autoRetryDelayMinutes(closed, "Olá!", 2)).toBe(30);
+    expect(autoRetryDelayMinutes(closed, "Olá!", 3)).toBeNull();
+  });
+  it("número sem WhatsApp, erro desconhecido e código de login nunca são reprogramados", () => {
+    expect(autoRetryDelayMinutes(noWpp, "Olá!", 0)).toBeNull();
+    expect(autoRetryDelayMinutes("algo novo", "Olá!", 0)).toBeNull();
+    expect(autoRetryDelayMinutes(closed, "Seu código: ••••••", 0)).toBeNull();
+    expect(isResendable("Seu código: ••••••")).toBe(false);
+  });
+  it("segunda tentativa imediata só para erros passageiros", () => {
+    expect(isTransientSendError(closed)).toBe(true);
+    expect(isTransientSendError("HTTP 503: indisponível")).toBe(true);
+    expect(isTransientSendError(noWpp)).toBe(false);
+  });
+});

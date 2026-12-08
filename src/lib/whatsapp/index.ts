@@ -8,6 +8,7 @@ import type { WhatsAppProvider, AppointmentMessageData, WhatsappSendResult } fro
 import { renderTemplate, pickRule, ensureObservation, fixConfirmLinkMisuse, type AutomationKind } from "./automation-defs";
 import { firstName } from "@/lib/utils";
 import { automationsOfKind, companyDisplayName, getCustomerSegments, templateOf } from "./automations";
+import { requeueTransientFailure } from "./auto-retry";
 import { bookingLinkVar, withBookingFooter } from "./message-settings";
 import {
   appointmentVars,
@@ -140,7 +141,7 @@ export async function sendWhatsapp(params: {
   const provider = getProvider(params.companyId);
   const result = await provider.sendMessage(params.phone, params.message);
 
-  await prisma.whatsappMessage.create({
+  const saved = await prisma.whatsappMessage.create({
     data: {
       companyId: params.companyId,
       customerId: params.customerId,
@@ -152,6 +153,20 @@ export async function sendWhatsapp(params: {
       errorMessage: result.errorMessage,
     },
   });
+
+  // Falha passageira (WhatsApp caiu e voltou, sessão instável): tenta de novo sozinho em alguns minutos.
+  // Mensagem com texto substituído no log (código de login) nunca é reenviada.
+  if (!result.ok && !params.logMessage) {
+    await requeueTransientFailure({
+      id: saved.id,
+      companyId: params.companyId,
+      customerId: params.customerId ?? null,
+      phone: params.phone,
+      message: params.message,
+      errorMessage: result.errorMessage ?? null,
+      retryOfId: null,
+    }).catch((error) => console.error("[WhatsApp] não foi possível reprogramar o envio:", error));
+  }
 
   return result;
 }

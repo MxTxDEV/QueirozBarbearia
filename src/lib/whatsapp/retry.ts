@@ -2,7 +2,10 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { shopNow } from "@/lib/shop-time";
 import { getWhatsappProvider } from "./index";
-import { explainWhatsappFailure } from "./failure";
+import { explainWhatsappFailure, isResendable } from "./failure";
+import { requeueTransientFailure } from "./auto-retry";
+
+export { isResendable };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Pausa entre mensagens: mandar dezenas de uma vez é o que faz o WhatsApp bloquear o número. */
@@ -10,15 +13,10 @@ const SPACING_MS = 2000;
 export const MAX_RETRY_BATCH = 30;
 const MAX_SCHEDULE_DAYS = 30;
 
-/** Códigos de login do cliente ficam mascarados no histórico (••••••): não dá para reenviar, o cliente pede outro. */
-export function isResendable(message: string) {
-  return !message.includes("••••••");
-}
-
-type StoredMessage = { id: string; companyId: string; customerId: string | null; phone: string; message: string };
+type StoredMessage = { id: string; companyId: string; customerId: string | null; phone: string; message: string; retryOfId?: string | null };
 
 /** Envia o texto já guardado e registra o resultado na própria linha. */
-async function deliver(row: StoredMessage) {
+async function deliver(row: StoredMessage, options: { autoRequeue?: boolean } = {}) {
   const result = await getWhatsappProvider(row.companyId)
     .sendMessage(row.phone, row.message)
     .catch((error: unknown) => ({ ok: false as const, providerMessageId: undefined, errorMessage: error instanceof Error ? error.message : "Erro ao enviar." }));
@@ -31,6 +29,17 @@ async function deliver(row: StoredMessage) {
       scheduledFor: null,
     },
   });
+  if (!result.ok && options.autoRequeue) {
+    await requeueTransientFailure({
+      id: row.id,
+      companyId: row.companyId,
+      customerId: row.customerId,
+      phone: row.phone,
+      message: row.message,
+      errorMessage: result.errorMessage ?? null,
+      retryOfId: row.retryOfId ?? null,
+    });
+  }
   return result.ok;
 }
 
@@ -116,7 +125,7 @@ export async function sendDueScheduledMessages(limit = 20) {
   for (const row of due) {
     const claimed = await prisma.whatsappMessage.updateMany({ where: { id: row.id, status: "SCHEDULED" }, data: { status: "PENDING" } });
     if (claimed.count === 0) continue;
-    if (await deliver(row)) sent++;
+    if (await deliver(row, { autoRequeue: true })) sent++;
     else failed++;
     await sleep(SPACING_MS);
   }
