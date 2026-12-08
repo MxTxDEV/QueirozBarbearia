@@ -13,6 +13,7 @@ import Link from "next/link";
 import { SchedulerNotice } from "./scheduler-notice";
 import { FailedMessages } from "./failed-messages";
 import { isResendable } from "@/lib/whatsapp/retry";
+import { explainWhatsappFailure } from "@/lib/whatsapp/failure";
 
 /**
  * Sempre dinâmica: a página consulta o estado da conexão do WhatsApp em
@@ -135,14 +136,19 @@ export default async function WhatsappSettingsPage({ searchParams }: { searchPar
 
       {canEditMessages && (
         <FailedMessages
-          failed={failedPending.map((m) => ({
-            id: m.id,
-            when: `${formatDate(m.createdAt)} ${formatTime(m.createdAt)}`,
-            to: m.customer?.fullName ?? m.phone,
-            message: m.message,
-            error: m.errorMessage,
-            resendable: isResendable(m.message),
-          }))}
+          disconnected={status.configuredKind === "evolution" && !status.connected}
+          failed={failedPending.map((m) => {
+            const why = explainWhatsappFailure(m.errorMessage);
+            return {
+              id: m.id,
+              when: `${formatDate(m.createdAt)} ${formatTime(m.createdAt)}`,
+              to: m.customer?.fullName ?? m.phone,
+              message: m.message,
+              error: why?.text ?? null,
+              rawError: m.errorMessage,
+              resendable: isResendable(m.message) && !why?.blocksResend,
+            };
+          })}
           scheduled={scheduledRows.map((m) => ({
             id: m.id,
             to: m.customer?.fullName ?? m.phone,

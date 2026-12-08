@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
-export type FailedRow = { id: string; when: string; to: string; message: string; error: string | null; resendable: boolean };
+export type FailedRow = { id: string; when: string; to: string; message: string; error: string | null; rawError?: string | null; resendable: boolean };
 export type ScheduledRow = { id: string; to: string; message: string; sendAt: string };
 
 const MAX_NOW = 30;
@@ -25,7 +25,7 @@ function defaultSendAt() {
  * Mensagens que não saíram: selecione uma ou várias e envie agora ou programe outro horário.
  * Também lista as programadas (dá para cancelar).
  */
-export function FailedMessages({ failed, scheduled }: { failed: FailedRow[]; scheduled: ScheduledRow[] }) {
+export function FailedMessages({ failed, scheduled, disconnected = false }: { failed: FailedRow[]; scheduled: ScheduledRow[]; disconnected?: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -82,6 +82,11 @@ export function FailedMessages({ failed, scheduled }: { failed: FailedRow[]; sch
               <RotateCw className="h-4 w-4" /> Mensagens que não foram enviadas ({failed.length})
             </CardTitle>
             <p className="text-sm text-foreground-muted">Selecione as que quer reenviar e escolha: enviar agora ou programar para outro horário.</p>
+            {disconnected && (
+              <p className="rounded-lg border border-danger/30 bg-danger/10 p-2 text-sm text-danger">
+                O WhatsApp está desconectado agora. Reconecte o número (QR code, mais abaixo nesta página) antes de reenviar, senão elas vão falhar de novo.
+              </p>
+            )}
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -137,9 +142,14 @@ export function FailedMessages({ failed, scheduled }: { failed: FailedRow[]; sch
                       {f.to} <span className="text-xs font-normal text-foreground-muted">· {f.when}</span>
                     </p>
                     <p className="line-clamp-2 whitespace-pre-line text-xs text-foreground-muted" title={f.message}>
-                      {f.resendable ? f.message : "Código de acesso do cliente — não dá para reenviar (ele pede um novo na tela de entrada)."}
+                      {f.resendable || f.error ? f.message : "Código de acesso do cliente — não dá para reenviar (ele pede um novo na tela de entrada)."}
                     </p>
-                    {f.error && <p className="text-xs text-danger">Motivo: {f.error}</p>}
+                    {f.error && (
+                      <p className="text-xs text-danger" title={f.rawError ?? undefined}>
+                        Motivo: {f.error}
+                        {!f.resendable && " (não dá para reenviar)"}
+                      </p>
+                    )}
                   </div>
                   {f.resendable && (
                     <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => run([f.id], null)}>

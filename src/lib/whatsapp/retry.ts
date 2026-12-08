@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { shopNow } from "@/lib/shop-time";
 import { getWhatsappProvider } from "./index";
+import { explainWhatsappFailure } from "./failure";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Pausa entre mensagens: mandar dezenas de uma vez é o que faz o WhatsApp bloquear o número. */
@@ -59,7 +60,8 @@ export async function retryFailedMessages(companyId: string, ids: string[], send
       continue;
     }
     const original = await prisma.whatsappMessage.findUniqueOrThrow({ where: { id } });
-    if (!isResendable(original.message)) {
+    // Mascarada (código de login) ou número sem WhatsApp: mandar de novo só falharia outra vez.
+    if (!isResendable(original.message) || explainWhatsappFailure(original.errorMessage)?.blocksResend) {
       await prisma.whatsappMessage.update({ where: { id }, data: { retriedAt: null } });
       result.skipped++;
       continue;
