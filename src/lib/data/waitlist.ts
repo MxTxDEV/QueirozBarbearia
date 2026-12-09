@@ -25,7 +25,7 @@ export async function listWaitlistEntries(
   return prisma.waitlistEntry.findMany({
     where,
     orderBy: [{ date: "asc" }, { preferredTime: "asc" }, { createdAt: "asc" }],
-    include: { customer: true, service: true, barber: true, offeredBarber: true },
+    include: { customer: true, service: true, barber: true, offeredBarber: true, confirmedAppointment: { include: { barber: true } } },
     take: 500,
   });
 }

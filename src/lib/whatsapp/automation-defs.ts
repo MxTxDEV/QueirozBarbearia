@@ -18,6 +18,7 @@ export const AUTOMATION_KINDS = [
   "CANCELLATION",
   "THANKS",
   "WAITLIST_OFFER",
+  "WAITLIST_BOOKED",
   "RECURRING_APPROVED",
   "RECURRING_REJECTED",
   "RECURRING_CANCELLED",
@@ -273,6 +274,25 @@ Horário disponível para você!
 
 Você tem até {prazo} para confirmar, senão a vaga passa para o próximo da lista de espera.`,
   },
+  WAITLIST_BOOKED: {
+    label: "Vaga da lista de espera reservada",
+    when: "Quando abre um horário compatível e o sistema já reserva para quem estava na lista de espera.",
+    group: "special",
+    variables: [NOME, BARBEARIA, SERVICO, BARBEIRO, DATA, HORA],
+    defaultTemplate: `Olá, {nome}! 💈
+
+Boa notícia: abriu um horário e já reservamos para você, da lista de espera!
+
+✂️ {servico}
+
+💈 Barbeiro: {barbeiro}
+
+📅 Data: {data}
+
+⏰ Horário: {hora}
+
+Se não puder comparecer, é só avisar para a gente liberar a vaga. Até lá! 🙌`,
+  },
   RECURRING_APPROVED: {
     label: "Recorrência aprovada",
     when: "Quando a barbearia aprova a recorrência pedida pelo cliente.",
@@ -476,6 +496,7 @@ export const DEFAULT_RULES: DefaultRule[] = [
   { key: "CANCELLATION", kind: "CANCELLATION", name: "Horário cancelado", sortOrder: 0 },
   { key: "THANKS", kind: "THANKS", name: "Agradecimento + avaliação", sortOrder: 0 },
   { key: "WAITLIST_OFFER", kind: "WAITLIST_OFFER", name: "Vaga da lista de espera", sortOrder: 0 },
+  { key: "WAITLIST_BOOKED", kind: "WAITLIST_BOOKED", name: "Vaga da lista de espera reservada", sortOrder: 0 },
   { key: "RECURRING_APPROVED", kind: "RECURRING_APPROVED", name: "Recorrência aprovada", sortOrder: 0 },
   { key: "RECURRING_REJECTED", kind: "RECURRING_REJECTED", name: "Recorrência recusada", sortOrder: 0 },
   { key: "RECURRING_CANCELLED", kind: "RECURRING_CANCELLED", name: "Recorrência cancelada", sortOrder: 0 },

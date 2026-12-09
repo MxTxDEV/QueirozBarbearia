@@ -9,7 +9,7 @@ import { requireAdminContext } from "@/lib/require-admin";
 import { getCurrentCustomer } from "@/lib/customer-auth";
 import { hasSchedulingConflict } from "@/lib/availability";
 import { resolveBreak } from "@/lib/availability-helpers";
-import { findAndOfferNextCandidate } from "@/lib/waitlist-engine";
+import { linkNextWaitlistCandidate } from "@/lib/waitlist-engine";
 import { toNumber } from "@/lib/serialize";
 import { createNotification } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
@@ -502,7 +502,7 @@ export async function cancelAppointmentCore(
   // compatível na lista de espera pra oferecer. Nunca deve derrubar o
   // cancelamento em si: um erro aqui só fica no log, o agendamento já foi
   // cancelado normalmente acima.
-  await findAndOfferNextCandidate(companyId, appt.barberId, appt.appointmentDate).catch((error) => {
+  await linkNextWaitlistCandidate(companyId, appt.barberId, appt.appointmentDate).catch((error) => {
     console.error("[waitlist] falha ao processar vaga liberada por cancelamento:", error);
   });
 

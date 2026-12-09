@@ -1,7 +1,7 @@
 import "server-only";
 import { sendDueAppointmentReminders } from "@/lib/appointment-reminders";
 import { sendMonthlyRecurrenceNotices } from "@/lib/monthly-recurrence-notices";
-import { expireDueWaitlistHolds } from "@/lib/waitlist-engine";
+import { expireDueWaitlistHolds, linkWaitingEntries } from "@/lib/waitlist-engine";
 import { generateProgressiveOccurrences } from "@/lib/recurring-engine";
 import { sendDueScheduledMessages } from "@/lib/whatsapp/retry";
 import { linkExistingCustomersOnce } from "@/lib/customer-link-job";
@@ -42,6 +42,7 @@ export async function runSchedulerTick(options: { slow: boolean }) {
   await job("mensagens programadas", () => sendDueScheduledMessages());
   await job("avisos mensais de recorrência", () => sendMonthlyRecurrenceNotices({ limit: 5 }));
   await job("reservas vencidas da lista de espera", expireDueWaitlistHolds);
+  await job("lista de espera: vincular quem já tem horário", linkWaitingEntries);
   if (options.slow) {
     await job("ocorrências de recorrência", generateProgressiveOccurrences);
     await job("unir cadastros repetidos de clientes (uma vez)", linkExistingCustomersOnce);

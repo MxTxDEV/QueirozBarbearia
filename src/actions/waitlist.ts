@@ -9,7 +9,7 @@ import { requireAdminContext } from "@/lib/require-admin";
 import { getCurrentCustomer } from "@/lib/customer-auth";
 import { dateOnly, timeOnDate } from "@/lib/availability";
 import { createAppointmentCore } from "@/actions/appointments";
-import { findAndOfferNextCandidate, expireHoldAndRematch } from "@/lib/waitlist-engine";
+import { linkNextWaitlistCandidate, linkWaitlistForDate, expireHoldAndRematch } from "@/lib/waitlist-engine";
 import { logAudit } from "@/lib/audit";
 import { actionError, actionSuccess, type ActionResult } from "@/lib/action-helpers";
 
@@ -91,6 +91,11 @@ export async function joinWaitlistCore(
       metadata: { customerId, serviceId: data.serviceId, barberId, date: data.date, preferredTime: data.preferredTime },
     });
 
+    // Já tem horário compatível livre? Vincula na hora, sem esperar a próxima passada do agendador.
+    await linkWaitlistForDate(companyId, day).catch((error) => {
+      console.error("[waitlist] falha ao vincular na entrada da lista:", error);
+    });
+
     revalidatePath("/admin/waitlist");
     revalidatePath("/portal/[company]", "layout");
     return actionSuccess({ id: entry.id });
@@ -141,7 +146,7 @@ export async function cancelWaitlistEntryCore(entryId: string, companyId: string
     // Se tinha um HOLD ativo, a vaga foi liberada agora — oferece ao
     // próximo da fila em vez de esperar o cron de expiração.
     if (wasOffered && entry.offeredBarberId) {
-      await findAndOfferNextCandidate(companyId, entry.offeredBarberId, entry.date).catch((error) => {
+      await linkNextWaitlistCandidate(companyId, entry.offeredBarberId, entry.date).catch((error) => {
         console.error("[waitlist] falha ao reprocessar vaga liberada por cancelamento de entrada:", error);
       });
     }

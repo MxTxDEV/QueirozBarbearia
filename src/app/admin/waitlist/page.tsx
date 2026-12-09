@@ -13,6 +13,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState } from "@/components/ui/empty-state";
 import { WaitlistRowActions } from "./row-actions";
 import { WaitlistFilters } from "./waitlist-filters";
+import { WaitlistSituation } from "./situation-cell";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { liveStatusForWaiting } from "@/lib/waitlist-status";
 import type { WaitlistStatus } from "@prisma/client";
 
 const VALID_STATUS = new Set<string>(["WAITING", "OFFERED", "CONFIRMED", "CANCELLED", "EXPIRED"]);
@@ -38,16 +41,22 @@ export default async function WaitlistPage({
     listBarbers(user.companyId),
     listServices(user.companyId),
   ]);
+  const live = await liveStatusForWaiting(
+    user.companyId,
+    entries.filter((e) => e.status === "WAITING"),
+    barbers.map((b) => ({ id: b.id, name: b.name }))
+  );
   const today = new Date(Date.UTC(shopNow().getUTCFullYear(), shopNow().getUTCMonth(), shopNow().getUTCDate()));
   const barberOptions = barbers.map((b) => ({ id: b.id, name: b.name }));
 
   return (
     <div className="space-y-6">
+      <AutoRefresh intervalMs={30000} />
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Lista de Espera</h1>
         <p className="text-sm text-foreground-muted">
-          Clientes aguardando uma vaga compatível. Ofertas com HOLD ativo ficam reservadas só para aquele cliente até o prazo
-          de confirmação vencer.
+          Quando abre um horário compatível, o sistema já vincula o cliente sozinho e avisa por WhatsApp. Enquanto não abre, a coluna
+          “Situação” mostra o que falta liberar e quem está ocupando o horário.
         </p>
       </div>
 
@@ -72,12 +81,13 @@ export default async function WaitlistPage({
                 <TableHead>Tolerância</TableHead>
                 <TableHead>Barbeiro</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Situação do horário</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {entries.map((entry) => (
-                <TableRow key={entry.id}>
+                <TableRow key={entry.id} className={live.get(entry.id)?.kind === "available" ? "bg-success/10 hover:bg-success/15" : undefined}>
                   <TableCell className="font-medium text-foreground">{entry.customer.fullName}</TableCell>
                   <TableCell className="text-foreground-muted">{entry.service.name}</TableCell>
                   <TableCell className="text-foreground-muted">
@@ -99,11 +109,25 @@ export default async function WaitlistPage({
                       <p className="mt-1 text-xs text-foreground-muted">até {formatTime(entry.holdExpiresAt)}</p>
                     )}
                   </TableCell>
+                  <TableCell className="min-w-[220px]">
+                    <WaitlistSituation
+                      live={live.get(entry.id) ?? null}
+                      linkedLabel={
+                        entry.status === "CONFIRMED" && entry.confirmedAppointment
+                          ? `Agendado ${formatDate(entry.confirmedAppointment.appointmentDate)} às ${formatTime(entry.confirmedAppointment.startTime)} com ${entry.confirmedAppointment.barber.name}`
+                          : null
+                      }
+                    />
+                  </TableCell>
                   <TableCell className="text-right">
                     <WaitlistRowActions
                       entryId={entry.id}
                       status={entry.status}
                       barbers={barberOptions}
+                      freeSlot={(() => {
+                        const l = live.get(entry.id);
+                        return l?.kind === "available" ? { barberId: l.barberId, startIso: l.startIso } : null;
+                      })()}
                       entry={{
                         id: entry.id,
                         customerName: entry.customer.fullName,

@@ -1,117 +1,95 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { dateOnly, getAvailableSlots, hasSchedulingConflict, type TimeSlot } from "@/lib/availability";
+import { dateOnly, getAvailableSlots, type TimeSlot } from "@/lib/availability";
 import {
-  WAITLIST_HOLD_DURATION_MINUTES,
   findClosestAvailableSlot,
   rankWaitlistCandidateMatches,
   type WaitlistCandidateMatch,
 } from "@/lib/waitlist-helpers";
 import { createNotification } from "@/lib/notifications";
-import { sendWaitlistSlotOffer } from "@/lib/whatsapp";
+import { sendWaitlistBooked, sendNewAppointmentAlertToShop } from "@/lib/whatsapp";
+import { shopNow } from "@/lib/shop-time";
 import { logAudit } from "@/lib/audit";
 import { formatDate, formatTime } from "@/lib/utils";
 
 type WaitingEntry = Prisma.WaitlistEntryGetPayload<{ include: { service: true } }>;
 
 /**
- * Tenta transformar a preferência de UM candidato numa reserva temporária
- * (HOLD) para `offeredStart`. Protegido por transação Serializable (mesmo
- * padrão de src/actions/appointments.ts): revalida disponibilidade e faz um
- * CAS (compare-and-swap via updateMany com guarda no where) de
- * WAITING→OFFERED. Se qualquer coisa mudou entre o cálculo do candidato e
- * agora — outra reserva, outro agendamento direto, ou outro processo já
- * tendo oferecido esta mesma entrada — retorna null sem lançar erro: quem
- * chamou (findAndOfferNextCandidate) simplesmente tenta o próximo da fila.
- * Isso é o que garante idempotência (rodar isso duas vezes para o mesmo
- * evento nunca cria duas ofertas) e a proteção de concorrência pedida.
+ * Vincula UM candidato a um horário que abriu: cria o agendamento de verdade (mesma regra de disponibilidade,
+ * conflito e transação de qualquer agendamento) e marca a entrada como CONFIRMED. Protegido por "reivindicação":
+ * antes de criar, a entrada passa de WAITING para CONFIRMED num updateMany com guarda — se outro processo (ou a
+ * pessoa, cancelando na tela) mexeu nela entre o cálculo e agora, ninguém é vinculado duas vezes. Se o horário
+ * foi tomado no meio do caminho, a entrada volta para WAITING e quem chamou tenta o próximo da fila.
  */
-async function tryCreateHold(companyId: string, barberId: string, entry: WaitingEntry, offeredStart: Date) {
-  const offeredEnd = new Date(offeredStart.getTime() + entry.service.durationMinutes * 60_000);
-  const holdExpiresAt = new Date(Date.now() + WAITLIST_HOLD_DURATION_MINUTES * 60_000);
+async function tryLinkEntry(companyId: string, barberId: string, entry: WaitingEntry, start: Date) {
+  const claimed = await prisma.waitlistEntry.updateMany({ where: { id: entry.id, status: "WAITING" }, data: { status: "CONFIRMED" } });
+  if (claimed.count === 0) return null;
 
-  try {
-    const updated = await prisma.$transaction(
-      async (tx) => {
-        const conflict = await hasSchedulingConflict(
-          { barberId, startTime: offeredStart, endTime: offeredEnd, excludeWaitlistEntryId: entry.id },
-          tx
-        );
-        if (conflict) throw new Error("SLOT_TAKEN");
+  // Import tardio: appointments.ts importa este arquivo (cancelamento → motor), então evita dependência circular na carga.
+  const { createAppointmentCore } = await import("@/actions/appointments");
+  const created = await createAppointmentCore(
+    { customerId: entry.customerId, barberId, serviceIds: [entry.serviceId], startTimeIso: start.toISOString() },
+    companyId,
+    { quiet: true }
+  ).catch(() => null);
 
-        const cas = await tx.waitlistEntry.updateMany({
-          where: { id: entry.id, status: "WAITING" },
-          data: {
-            status: "OFFERED",
-            offeredBarberId: barberId,
-            offeredStartTime: offeredStart,
-            offeredEndTime: offeredEnd,
-            holdExpiresAt,
-            notifiedAt: new Date(),
-          },
-        });
-        if (cas.count === 0) throw new Error("ALREADY_CLAIMED");
-
-        return tx.waitlistEntry.findUniqueOrThrow({
-          where: { id: entry.id },
-          include: { customer: true, service: true, offeredBarber: true },
-        });
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-    );
-
-    await logAudit({
-      companyId,
-      action: "waitlist_offer_created",
-      entityType: "waitlist_entry",
-      entityId: updated.id,
-      metadata: {
-        customerId: updated.customerId,
-        barberId,
-        offeredStartTime: offeredStart.toISOString(),
-        holdExpiresAt: holdExpiresAt.toISOString(),
-      },
-    });
-
-    await createNotification({
-      companyId,
-      title: "🟠 Vaga oferecida na lista de espera",
-      message: `${updated.customer.fullName} recebeu a oferta de ${formatDate(offeredStart)} às ${formatTime(offeredStart)} com ${updated.offeredBarber!.name}.`,
-      type: "WAITLIST_SLOT_OFFERED",
-      relatedEntityType: "waitlist_entry",
-      relatedEntityId: updated.id,
-    });
-
-    await sendWaitlistSlotOffer(companyId, updated.customer.whatsapp, updated.customer.id, {
-      customerName: updated.customer.fullName,
-      serviceName: updated.service.name,
-      barberName: updated.offeredBarber!.name,
-      date: formatDate(offeredStart),
-      time: formatTime(offeredStart),
-      confirmByTime: formatTime(holdExpiresAt),
-    });
-
-    return updated;
-  } catch (error) {
-    const isRaceLoss =
-      (error instanceof Error && (error.message === "SLOT_TAKEN" || error.message === "ALREADY_CLAIMED")) ||
-      (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034");
-    if (isRaceLoss) return null;
-    throw error;
+  if (!created || !created.ok) {
+    await prisma.waitlistEntry.updateMany({ where: { id: entry.id, status: "CONFIRMED", confirmedAppointmentId: null }, data: { status: "WAITING" } });
+    return null;
   }
+
+  const linked = await prisma.waitlistEntry.update({
+    where: { id: entry.id },
+    data: { status: "CONFIRMED", confirmedAppointmentId: created.data!.id },
+    include: { customer: true, service: true },
+  });
+  const barber = await prisma.barber.findUniqueOrThrow({ where: { id: barberId }, select: { name: true } });
+
+  await logAudit({
+    companyId,
+    action: "waitlist_auto_linked",
+    entityType: "waitlist_entry",
+    entityId: linked.id,
+    appointmentId: created.data!.id,
+    metadata: { customerId: linked.customerId, barberId, start: start.toISOString() },
+  });
+
+  await createNotification({
+    companyId,
+    title: "🟢 Lista de espera: vaga vinculada automaticamente",
+    message: `${linked.customer.fullName} foi agendado(a) em ${formatDate(start)} às ${formatTime(start)} com ${barber.name} (${linked.service.name}).`,
+    type: "NEW_APPOINTMENT",
+    relatedEntityType: "appointment",
+    relatedEntityId: created.data!.id,
+  }).catch((error) => console.error("[waitlist] notificação:", error));
+
+  const when = { date: formatDate(start), time: formatTime(start) };
+  await sendWaitlistBooked(companyId, linked.customer.whatsapp, linked.customer.id, {
+    customerName: linked.customer.fullName,
+    serviceName: linked.service.name,
+    barberName: barber.name,
+    ...when,
+  }).catch((error) => console.error("[waitlist] aviso ao cliente:", error));
+  await sendNewAppointmentAlertToShop(companyId, {
+    customerName: linked.customer.fullName,
+    ...when,
+    barberName: barber.name,
+    services: [linked.service.name],
+    totalPrice: linked.service.price.toString(),
+    status: "Aguardando confirmação (veio da lista de espera)",
+  }).catch((error) => console.error("[waitlist] aviso à barbearia:", error));
+
+  return linked;
 }
 
 /**
  * Motor de compatibilidade: dado que uma vaga pode ter surgido para
- * `barberId` em `date` (cancelamento, remarcação, bloqueio removido...),
- * acha o melhor candidato WAITING compatível e cria um HOLD pra ele.
+ * `barberId` em `date` (cancelamento, remarcação, bloqueio removido, mudança de expediente...),
+ * acha o melhor candidato WAITING compatível e VINCULA direto: cria o agendamento e avisa o cliente.
  *
- * Processa só UMA oferta por chamada (uma vaga liberada → uma oferta) — a
- * cadeia "próximo candidato" acontece por reentrada: se este HOLD expirar,
- * quem chama a expiração chama esta função de novo (ver
- * expireHoldAndRematch). Isso mantém o processamento limitado e sem
- * recursão — nunca risco de loop infinito.
+ * Processa só UM vínculo por chamada (uma vaga liberada → um cliente). Quem quiser esgotar a fila chama de novo
+ * (ver `linkWaitingEntries`), então o processamento é sempre limitado e sem recursão.
  *
  * `excludeEntryId` existe especificamente para o caso de reentrada por
  * expiração: o createdAt de quem acabou de perder o HOLD não piora só por
@@ -120,7 +98,7 @@ async function tryCreateHold(companyId: string, barberId: string, entry: Waiting
  * próximo da fila (ver expireHoldAndRematch). Fora desse caso, ele volta a
  * concorrer normalmente pela próxima vaga que surgir.
  */
-export async function findAndOfferNextCandidate(
+export async function linkNextWaitlistCandidate(
   companyId: string,
   barberId: string,
   date: Date,
@@ -171,8 +149,8 @@ export async function findAndOfferNextCandidate(
   for (const rankedMatch of ranked) {
     const match = matches.find((m) => m.entry.id === rankedMatch.entryId);
     if (!match) continue;
-    const offered = await tryCreateHold(companyId, barberId, match.entry, match.slot.start);
-    if (offered) return offered;
+    const linked = await tryLinkEntry(companyId, barberId, match.entry, match.slot.start);
+    if (linked) return linked;
   }
   return null;
 }
@@ -193,7 +171,7 @@ export async function expireHoldAndRematch(entry: { id: string; companyId: strin
   await logAudit({ companyId: entry.companyId, action: "waitlist_offer_expired", entityType: "waitlist_entry", entityId: entry.id });
 
   if (entry.offeredBarberId) {
-    await findAndOfferNextCandidate(entry.companyId, entry.offeredBarberId, entry.date, { excludeEntryId: entry.id });
+    await linkNextWaitlistCandidate(entry.companyId, entry.offeredBarberId, entry.date, { excludeEntryId: entry.id });
   }
   return true;
 }
@@ -220,4 +198,43 @@ export async function expireDueWaitlistHolds() {
     if (did) expired++;
   }
   return { checked: due.length, expired };
+}
+
+/**
+ * Esgota a fila de uma data: para cada barbeiro ativo da barbearia, vincula quem estiver aguardando e couber, um
+ * por vez, até não sobrar ninguém compatível (limite de segurança por barbeiro).
+ */
+export async function linkWaitlistForDate(companyId: string, date: Date) {
+  const day = dateOnly(date);
+  const barbers = await prisma.barber.findMany({ where: { companyId, active: true }, select: { id: true } });
+  let linked = 0;
+  for (const barber of barbers) {
+    for (let i = 0; i < 20; i++) {
+      const result = await linkNextWaitlistCandidate(companyId, barber.id, day);
+      if (!result) break;
+      linked++;
+    }
+  }
+  return linked;
+}
+
+/**
+ * Job (agendador, todo minuto): olha TODOS os que estão aguardando de hoje em diante e vincula quem já tem horário.
+ * Pega o que nenhum gatilho avisa: o barbeiro mudou expediente ou intervalo, voltou de folga, um agendamento foi
+ * remarcado… Idempotente (a reivindicação em `tryLinkEntry` impede vincular duas vezes).
+ */
+export async function linkWaitingEntries() {
+  const today = dateOnly(shopNow());
+  const groups = await prisma.waitlistEntry.groupBy({
+    by: ["companyId", "date"],
+    where: { status: "WAITING", date: { gte: today } },
+  });
+  let linked = 0;
+  for (const group of groups) {
+    linked += await linkWaitlistForDate(group.companyId, group.date).catch((error) => {
+      console.error("[waitlist] varredura falhou:", error);
+      return 0;
+    });
+  }
+  return { groups: groups.length, linked };
 }

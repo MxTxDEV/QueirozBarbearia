@@ -138,3 +138,49 @@ describe("compareWaitlistCandidateMatches / rankWaitlistCandidateMatches", () =>
     expect(first).toEqual(["2", "1", "3"]);
   });
 });
+
+import { bestFitInWindow, coveredMinutes, naturalFreeAt, type BusyBlock } from "../waitlist-helpers";
+
+describe("quanto falta liberar", () => {
+  const hm = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+  const busy = (label: string, a: string, b: string, kind: BusyBlock["kind"] = "appointment"): BusyBlock => ({ start: hm(a), end: hm(b), label, kind });
+  const base = { segments: [{ start: hm("09:00"), end: hm("12:00") }, { start: hm("13:00"), end: hm("19:00") }], gridOriginMin: hm("09:00"), durationMin: 45 };
+
+  it("soma só uma vez onde os blocos se sobrepõem", () => {
+    expect(coveredMinutes(hm("14:00"), hm("14:45"), [busy("A", "13:30", "14:20"), busy("B", "14:10", "14:30")])).toBe(30);
+    expect(coveredMinutes(hm("14:00"), hm("14:45"), [])).toBe(0);
+  });
+
+  it("agenda cheia: escolhe o início que menos esbarra e diz quantos minutos faltam", () => {
+    const fit = bestFitInWindow({ ...base, busy: [busy("Carlos", "14:00", "15:00")], preferredMin: hm("14:30"), toleranceMin: 30 });
+    expect(fit?.overlapMin).toBe(0); // às 15:00 (dentro de ±30) o atendimento de 45 min já não esbarra em ninguém
+    expect(fit?.startMin).toBe(hm("15:00"));
+  });
+
+  it("sem saída dentro da tolerância: mostra o menor esbarrão e quem ocupa", () => {
+    const fit = bestFitInWindow({ ...base, busy: [busy("Carlos", "14:00", "15:30")], preferredMin: hm("14:30"), toleranceMin: 15 });
+    // 14:15, 14:30 e 14:45 caem inteiros dentro do atendimento do Carlos (45 min cada): o mais perto do pedido é 14:30
+    expect(fit?.overlapMin).toBe(45);
+    expect(fit?.startMin).toBe(hm("14:30"));
+    expect(fit?.blockers.map((b) => b.label)).toEqual(["Carlos"]);
+  });
+
+  it("não considera horário fora do expediente nem dentro do intervalo", () => {
+    const fit = bestFitInWindow({ ...base, busy: [], preferredMin: hm("12:15"), toleranceMin: 15 });
+    expect(fit).toBeNull(); // 12:00–13:00 é o intervalo e 45 min não cabem antes/depois dentro da janela
+  });
+
+  it("hoje: ignora o que já passou", () => {
+    const fit = bestFitInWindow({ ...base, busy: [], preferredMin: hm("10:00"), toleranceMin: 60, earliestMin: hm("10:20") });
+    expect(fit?.startMin).toBe(hm("10:30"));
+  });
+
+  it("libera sozinho quando o que ocupa termina dentro da tolerância; bloqueio não", () => {
+    const fit = bestFitInWindow({ ...base, busy: [busy("Carlos", "14:00", "14:50")], preferredMin: hm("14:30"), toleranceMin: 30 });
+    expect(fit).not.toBeNull();
+    const stuck = { startMin: hm("14:30"), overlapMin: 20, blockers: [busy("Carlos", "14:00", "14:50")] };
+    expect(naturalFreeAt(stuck, hm("15:00"))).toBe(hm("14:50"));
+    expect(naturalFreeAt(stuck, hm("14:40"))).toBeNull(); // terminaria tarde demais para o que o cliente aceita
+    expect(naturalFreeAt({ ...stuck, blockers: [busy("Bloqueio", "14:00", "14:50", "block")] }, hm("15:00"))).toBeNull();
+  });
+});

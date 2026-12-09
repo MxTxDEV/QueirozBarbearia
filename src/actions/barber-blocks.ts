@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminContext, type CompanyUser } from "@/lib/require-admin";
 import { dateOnly, timeOnDate } from "@/lib/availability";
-import { findAndOfferNextCandidate } from "@/lib/waitlist-engine";
+import { linkNextWaitlistCandidate } from "@/lib/waitlist-engine";
 import { appointmentClientName } from "@/lib/appointment-client";
 import { formatTime } from "@/lib/utils";
 import { logAudit } from "@/lib/audit";
@@ -205,7 +205,7 @@ export async function deleteBarberBlockAction(barberId: string, blockId: string)
 
     // Remover um bloqueio também libera capacidade — vale a pena checar a
     // lista de espera, mesma lógica de um cancelamento de agendamento.
-    await findAndOfferNextCandidate(user.companyId, barberId, existing.date).catch((error) => {
+    await linkNextWaitlistCandidate(user.companyId, barberId, existing.date).catch((error) => {
       console.error("[waitlist] falha ao processar vaga liberada por remoção de bloqueio:", error);
     });
   } catch (error) {

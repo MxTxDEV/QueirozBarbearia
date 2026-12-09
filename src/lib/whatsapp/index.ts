@@ -280,6 +280,16 @@ export async function sendWaitlistSlotOffer(
   return sendAutomated({ companyId, kind: "WAITLIST_OFFER", phone, customerId, vars: waitlistVars(data) });
 }
 
+/** Avisa o cliente que a vaga da lista de espera já foi reservada para ele (vínculo automático). */
+export async function sendWaitlistBooked(
+  companyId: string,
+  phone: string,
+  customerId: string,
+  data: { customerName: string; serviceName: string; barberName: string; date: string; time: string }
+) {
+  return sendAutomated({ companyId, kind: "WAITLIST_BOOKED", phone, customerId, vars: waitlistVars({ ...data, confirmByTime: "" }) });
+}
+
 export async function sendRecurringApproved(
   companyId: string,
   phone: string,
