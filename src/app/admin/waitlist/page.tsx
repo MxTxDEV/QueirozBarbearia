@@ -1,26 +1,22 @@
 import { ClipboardList } from "lucide-react";
 import { requireAdminContext } from "@/lib/require-admin";
-import { listWaitlistEntries } from "@/lib/data/waitlist";
+import { countWaitlistByStatus, listWaitlistEntries } from "@/lib/data/waitlist";
 import { listBarbers } from "@/lib/data/barbers";
 import { listServices } from "@/lib/data/services";
 import type { AppointmentRangeFilter } from "@/lib/data/appointments";
 import { formatDate, formatTime } from "@/lib/utils";
+import { shopNow } from "@/lib/shop-time";
 import { WAITLIST_STATUS_LABEL, WAITLIST_STATUS_VARIANT } from "@/lib/labels";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { WaitlistRowActions } from "./row-actions";
+import { WaitlistFilters } from "./waitlist-filters";
 import type { WaitlistStatus } from "@prisma/client";
 
-const RANGES: { value: AppointmentRangeFilter; label: string }[] = [
-  { value: "today", label: "Hoje" },
-  { value: "tomorrow", label: "Amanhã" },
-  { value: "week", label: "Próximos dias" },
-  { value: "all", label: "Todos" },
-];
-
-const STATUSES: WaitlistStatus[] = ["WAITING", "OFFERED", "CONFIRMED", "CANCELLED", "EXPIRED"];
+const VALID_STATUS = new Set<string>(["WAITING", "OFFERED", "CONFIRMED", "CANCELLED", "EXPIRED"]);
+const VALID_RANGE = new Set<string>(["today", "tomorrow", "week", "all"]);
 
 export default async function WaitlistPage({
   searchParams,
@@ -29,25 +25,21 @@ export default async function WaitlistPage({
 }) {
   const user = await requireAdminContext();
   const sp = await searchParams;
-  const range = (sp.range as AppointmentRangeFilter) || "week";
+  // Padrão: TODOS os que estão aguardando, de qualquer dia (antes só aparecia a próxima semana e quem estava mais longe ficava escondido).
+  const statusParam = sp.status && (VALID_STATUS.has(sp.status) || sp.status === "all") ? sp.status : "WAITING";
+  const range = (sp.range && VALID_RANGE.has(sp.range) ? sp.range : "all") as AppointmentRangeFilter;
   const barberId = sp.barberId || undefined;
   const serviceId = sp.serviceId || undefined;
-  const status = (sp.status as WaitlistStatus) || undefined;
+  const status = statusParam === "all" ? undefined : (statusParam as WaitlistStatus);
 
-  const [entries, barbers, services] = await Promise.all([
+  const [entries, counts, barbers, services] = await Promise.all([
     listWaitlistEntries(user.companyId, { range, barberId, serviceId, status }),
+    countWaitlistByStatus(user.companyId, { range, barberId, serviceId }),
     listBarbers(user.companyId),
     listServices(user.companyId),
   ]);
-
-  function buildHref(next: Partial<{ range: string; barberId: string; serviceId: string; status: string }>) {
-    const params = new URLSearchParams({ range, ...(barberId && { barberId }), ...(serviceId && { serviceId }), ...(status && { status }) });
-    for (const [key, value] of Object.entries(next)) {
-      if (value) params.set(key, value);
-      else params.delete(key);
-    }
-    return `/admin/waitlist?${params.toString()}`;
-  }
+  const today = new Date(Date.UTC(shopNow().getUTCFullYear(), shopNow().getUTCMonth(), shopNow().getUTCDate()));
+  const barberOptions = barbers.map((b) => ({ id: b.id, name: b.name }));
 
   return (
     <div className="space-y-6">
@@ -59,68 +51,16 @@ export default async function WaitlistPage({
         </p>
       </div>
 
-      {/* Filtros via navegação simples (sem JS necessário) — cada link já reflete a combinação atual dos outros filtros. */}
-      <div className="flex flex-wrap gap-2 text-sm">
-        <span className="text-foreground-muted">Barbeiro:</span>
-        <a href={buildHref({ barberId: "" })} className={!barberId ? "font-medium text-foreground" : "text-secondary-light hover:underline"}>
-          Todos
-        </a>
-        {barbers.map((b) => (
-          <a
-            key={b.id}
-            href={buildHref({ barberId: b.id })}
-            className={barberId === b.id ? "font-medium text-foreground" : "text-secondary-light hover:underline"}
-          >
-            {b.name}
-          </a>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2 text-sm">
-        <span className="text-foreground-muted">Serviço:</span>
-        <a href={buildHref({ serviceId: "" })} className={!serviceId ? "font-medium text-foreground" : "text-secondary-light hover:underline"}>
-          Todos
-        </a>
-        {services.map((s) => (
-          <a
-            key={s.id}
-            href={buildHref({ serviceId: s.id })}
-            className={serviceId === s.id ? "font-medium text-foreground" : "text-secondary-light hover:underline"}
-          >
-            {s.name}
-          </a>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2 text-sm">
-        <span className="text-foreground-muted">Status:</span>
-        <a href={buildHref({ status: "" })} className={!status ? "font-medium text-foreground" : "text-secondary-light hover:underline"}>
-          Todos
-        </a>
-        {STATUSES.map((s) => (
-          <a
-            key={s}
-            href={buildHref({ status: s })}
-            className={status === s ? "font-medium text-foreground" : "text-secondary-light hover:underline"}
-          >
-            {WAITLIST_STATUS_LABEL[s]}
-          </a>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2 text-sm">
-        <span className="text-foreground-muted">Período:</span>
-        {RANGES.map((r) => (
-          <a
-            key={r.value}
-            href={buildHref({ range: r.value })}
-            className={range === r.value ? "font-medium text-foreground" : "text-secondary-light hover:underline"}
-          >
-            {r.label}
-          </a>
-        ))}
-      </div>
+      <WaitlistFilters
+        current={{ status: statusParam, range, barberId: barberId ?? "", serviceId: serviceId ?? "" }}
+        counts={counts}
+        barbers={barberOptions}
+        services={services.map((x) => ({ id: x.id, name: x.name }))}
+      />
 
       <Card variant="solid">
         {entries.length === 0 ? (
-          <EmptyState icon={ClipboardList} title="Nenhuma entrada na lista de espera" description="Ninguém aguardando vaga com esses filtros." />
+          <EmptyState icon={ClipboardList} title="Nenhuma entrada nesta lista" description="Ninguém com esse status e esses filtros." />
         ) : (
           <Table>
             <TableHeader>
@@ -140,7 +80,10 @@ export default async function WaitlistPage({
                 <TableRow key={entry.id}>
                   <TableCell className="font-medium text-foreground">{entry.customer.fullName}</TableCell>
                   <TableCell className="text-foreground-muted">{entry.service.name}</TableCell>
-                  <TableCell className="text-foreground-muted">{formatDate(entry.date)}</TableCell>
+                  <TableCell className="text-foreground-muted">
+                    {formatDate(entry.date)}
+                    {entry.date < today && entry.status === "WAITING" && <p className="text-xs text-warning">data já passou</p>}
+                  </TableCell>
                   <TableCell className="text-foreground-muted">{formatTime(entry.preferredTime)}</TableCell>
                   <TableCell className="text-foreground-muted">±{entry.toleranceMinutes}min</TableCell>
                   <TableCell className="text-foreground-muted">
@@ -157,7 +100,21 @@ export default async function WaitlistPage({
                     )}
                   </TableCell>
                   <TableCell className="text-right">
-                    <WaitlistRowActions entryId={entry.id} status={entry.status} />
+                    <WaitlistRowActions
+                      entryId={entry.id}
+                      status={entry.status}
+                      barbers={barberOptions}
+                      entry={{
+                        id: entry.id,
+                        customerName: entry.customer.fullName,
+                        serviceName: entry.service.name,
+                        durationMinutes: entry.service.durationMinutes,
+                        date: entry.date.toISOString().slice(0, 10),
+                        preferredTime: formatTime(entry.preferredTime),
+                        toleranceMinutes: entry.toleranceMinutes,
+                        barberId: entry.barberId,
+                      }}
+                    />
                   </TableCell>
                 </TableRow>
               ))}

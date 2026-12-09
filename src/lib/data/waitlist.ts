@@ -38,3 +38,24 @@ export async function listActiveWaitlistEntriesForCustomer(companyId: string, cu
     include: { service: true, barber: true, offeredBarber: true },
   });
 }
+
+/** Quantas entradas existem em cada status, respeitando barbeiro/serviço/período (o status é o que o filtro vai escolher). */
+export async function countWaitlistByStatus(
+  companyId: string,
+  filters: { range?: AppointmentRangeFilter; barberId?: string; serviceId?: string }
+): Promise<Record<WaitlistStatus, number>> {
+  const { from, to } = rangeToDates(filters.range ?? "all");
+  const grouped = await prisma.waitlistEntry.groupBy({
+    by: ["status"],
+    where: {
+      companyId,
+      ...(from && to ? { date: { gte: from, lt: to } } : {}),
+      ...(filters.barberId ? { barberId: filters.barberId } : {}),
+      ...(filters.serviceId ? { serviceId: filters.serviceId } : {}),
+    },
+    _count: { _all: true },
+  });
+  const counts: Record<WaitlistStatus, number> = { WAITING: 0, OFFERED: 0, CONFIRMED: 0, CANCELLED: 0, EXPIRED: 0 };
+  for (const row of grouped) counts[row.status] = row._count._all;
+  return counts;
+}

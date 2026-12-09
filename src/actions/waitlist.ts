@@ -245,3 +245,51 @@ export async function adminConfirmWaitlistOfferAction(entryId: string): Promise<
   const user = await requireAdminContext();
   return confirmWaitlistOfferCore(entryId, user.companyId, null);
 }
+
+const bookSchema = z.object({
+  entryId: z.string().min(1),
+  barberId: z.string().min(1, "Escolha o barbeiro."),
+  startTimeIso: z.string().datetime({ message: "Horário inválido." }),
+});
+
+/**
+ * Confirmação direta pelo admin de quem AINDA está aguardando: escolhe barbeiro e horário e o sistema cria o
+ * agendamento de verdade (mesma regra de disponibilidade, conflito e transação de qualquer outro agendamento).
+ * A entrada passa a CONFIRMED e sai da fila. Entradas com oferta (HOLD) seguem o fluxo de "Confirmar oferta".
+ */
+export async function adminBookWaitlistEntryAction(input: z.input<typeof bookSchema>): Promise<ActionResult<{ appointmentId: string }>> {
+  try {
+    const user = await requireAdminContext();
+    const data = bookSchema.parse(input);
+
+    const entry = await prisma.waitlistEntry.findFirst({ where: { id: data.entryId, companyId: user.companyId } });
+    if (!entry) return actionError(new Error("Entrada não encontrada."));
+    if (entry.status !== "WAITING") return actionError(new Error("Esta entrada não está mais aguardando."));
+
+    const created = await createAppointmentCore(
+      { customerId: entry.customerId, barberId: data.barberId, serviceIds: [entry.serviceId], startTimeIso: data.startTimeIso },
+      user.companyId
+    );
+    if (!created.ok) return created;
+
+    await prisma.waitlistEntry.update({
+      where: { id: entry.id },
+      data: { status: "CONFIRMED", confirmedAppointmentId: created.data!.id },
+    });
+
+    await logAudit({
+      companyId: user.companyId,
+      action: "waitlist_entry_booked",
+      entityType: "waitlist_entry",
+      entityId: entry.id,
+      appointmentId: created.data!.id,
+    });
+
+    revalidatePath("/admin/waitlist");
+    revalidatePath("/admin/appointments");
+    revalidatePath("/portal/[company]", "layout");
+    return actionSuccess({ appointmentId: created.data!.id });
+  } catch (error) {
+    return actionError(error);
+  }
+}
