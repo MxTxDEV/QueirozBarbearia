@@ -3,7 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { timeOnDate, dateOnly, overlaps, resolveBreak } from "@/lib/availability-helpers";
 import { closuresFor } from "@/lib/day-marks";
-import { firstGridMinute, hhmmToMin, type CustomerSlotConfig } from "@/lib/customer-slots";
+import { customerGridMinutes, hhmmToMin, type CustomerSlotConfig } from "@/lib/customer-slots";
 
 export { timeOnDate, dateOnly, overlaps };
 
@@ -134,16 +134,21 @@ export async function getAvailableSlots(params: {
   const slots: TimeSlot[] = [];
   const durationMs = params.totalDurationMinutes * 60_000;
 
-  // Cliente: segue a grade da barbearia (início + intervalo). Equipe: de 15 em 15 min a partir da abertura.
+  // Cliente: segue a grade da barbearia (início + intervalo; recomeça quando o intervalo do barbeiro termina).
+  // Equipe: de 15 em 15 min a partir da abertura.
   const grid = outside ? undefined : params.customerGrid;
-  const stepMs = (grid ? grid.stepMin : SLOT_STEP_MINUTES) * 60_000;
-  const firstCandidate = grid ? new Date(day.getTime() + firstGridMinute(grid, hhmmToMin(workingHour.startTime)) * 60_000) : new Date(dayStart);
+  const candidates: Date[] = [];
+  if (grid) {
+    const breakMin = dayBreak ? { startMin: hhmmToMin(dayBreak.start), endMin: hhmmToMin(dayBreak.end) } : null;
+    for (const minute of customerGridMinutes(grid, hhmmToMin(workingHour.startTime), hhmmToMin(workingHour.endTime), breakMin)) {
+      candidates.push(new Date(day.getTime() + minute * 60_000));
+    }
+  } else {
+    for (let t = dayStart.getTime(); t < dayEnd.getTime(); t += SLOT_STEP_MINUTES * 60_000) candidates.push(new Date(t));
+  }
 
-  for (
-    let candidate = firstCandidate;
-    candidate.getTime() + durationMs <= dayEnd.getTime();
-    candidate = new Date(candidate.getTime() + stepMs)
-  ) {
+  for (const candidate of candidates) {
+    if (candidate.getTime() + durationMs > dayEnd.getTime()) continue;
     const candidateEnd = new Date(candidate.getTime() + durationMs);
 
     if (candidate < now) continue;

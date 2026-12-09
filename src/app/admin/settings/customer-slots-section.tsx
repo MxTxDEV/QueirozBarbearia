@@ -35,7 +35,7 @@ export function CustomerSlotsSection({ current }: { current: CustomerSlotConfig 
     <form action={formAction} className="space-y-5">
       <p className="text-sm text-foreground-muted">
         Define quais horários o <strong className="font-medium text-foreground">cliente</strong> vê ao agendar pelo seu link. No painel da barbearia
-        continuam todos os horários, de 15 em 15 minutos.
+        continuam todos os horários, de 15 em 15 minutos. Se o barbeiro tem intervalo (almoço), a contagem recomeça na hora em que ele volta.
       </p>
 
       <div className="space-y-2">

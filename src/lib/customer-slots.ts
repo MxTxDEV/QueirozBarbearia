@@ -4,6 +4,8 @@
  * O painel da barbearia continua oferecendo todos os horários de 15 em 15 minutos. Já o cliente vê só
  * uma sequência: "a cada N minutos" (padrão 45), contada a partir de uma hora de início escolhida pela
  * barbearia — ou, se não escolheu, a partir do início do expediente de cada barbeiro naquele dia.
+ * Se o barbeiro tem intervalo (almoço) no dia, a contagem RECOMEÇA quando o intervalo termina: o primeiro
+ * horário da tarde é a hora em que ele volta, e daí segue de N em N minutos.
  */
 
 export const CUSTOMER_SLOT_STEP_DEFAULT = 45;
@@ -51,11 +53,42 @@ export function firstGridMinute(config: CustomerSlotConfig, dayStartMin: number)
   return origin + Math.ceil((dayStartMin - origin) / config.stepMin) * config.stepMin;
 }
 
-/** Esse horário de início está na grade do cliente? (usado também para barrar pedido fora da grade no servidor) */
-export function isOnCustomerGrid(startMin: number, dayStartMin: number, config: CustomerSlotConfig): boolean {
-  const origin = gridOriginMinutes(config, dayStartMin);
-  if (startMin < origin) return false;
-  return (startMin - origin) % config.stepMin === 0;
+/** Intervalo (almoço) do barbeiro naquele dia, em minutos desde 00:00. */
+export type DayBreakMin = { startMin: number; endMin: number };
+
+/**
+ * O intervalo só reinicia a contagem se terminar DEPOIS do primeiro horário da grade. Se a barbearia escolheu
+ * uma hora de início depois do intervalo ("nada antes das 14:00"), essa escolha continua valendo.
+ */
+function restartsAfterBreak(config: CustomerSlotConfig, dayStartMin: number, dayBreak: DayBreakMin | null | undefined): dayBreak is DayBreakMin {
+  return !!dayBreak && dayBreak.endMin > firstGridMinute(config, dayStartMin);
+}
+
+/**
+ * Esse horário de início está na grade do cliente? (usado também para barrar pedido fora da grade no servidor)
+ * Com intervalo no dia: antes dele vale a grade do expediente; depois dele, a grade recomeça na hora em que ele termina.
+ */
+export function isOnCustomerGrid(startMin: number, dayStartMin: number, config: CustomerSlotConfig, dayBreak?: DayBreakMin | null): boolean {
+  const onMainGrid = (() => {
+    const origin = gridOriginMinutes(config, dayStartMin);
+    return startMin >= origin && (startMin - origin) % config.stepMin === 0;
+  })();
+  if (!restartsAfterBreak(config, dayStartMin, dayBreak)) return onMainGrid;
+  if (startMin < dayBreak.startMin) return onMainGrid;
+  return startMin >= dayBreak.endMin && (startMin - dayBreak.endMin) % config.stepMin === 0;
+}
+
+/**
+ * Todos os horários de início que o cliente pode ver num dia, em minutos desde 00:00 (crescente).
+ * Ainda falta o filtro de cada horário (duração do serviço, agendamentos, bloqueios): isso é com `getAvailableSlots`.
+ */
+export function customerGridMinutes(config: CustomerSlotConfig, dayStartMin: number, dayEndMin: number, dayBreak?: DayBreakMin | null): number[] {
+  const out: number[] = [];
+  const restart = restartsAfterBreak(config, dayStartMin, dayBreak);
+  const beforeLimit = restart ? dayBreak.startMin : dayEndMin;
+  for (let minute = firstGridMinute(config, dayStartMin); minute < beforeLimit; minute += config.stepMin) out.push(minute);
+  if (restart) for (let minute = dayBreak.endMin; minute < dayEndMin; minute += config.stepMin) out.push(minute);
+  return out;
 }
 
 /** Primeiros horários da grade, para a prévia na tela de configuração. */

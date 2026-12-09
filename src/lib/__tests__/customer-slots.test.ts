@@ -71,3 +71,37 @@ describe("grade de 45 em 45 minutos", () => {
     expect(list).toEqual(["20:00"]);
   });
 });
+
+import { customerGridMinutes } from "../customer-slots";
+
+describe("a grade recomeça depois do intervalo", () => {
+  const hm = hhmmToMin;
+  const lunch = { startMin: hm("12:00"), endMin: hm("13:00") };
+  const fmt = (list: number[]) => list.map((m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+
+  it("antes do intervalo segue o expediente; depois, conta a partir da volta", () => {
+    expect(fmt(customerGridMinutes(cfg(45), hm("09:00"), hm("19:00"), lunch))).toEqual([
+      "09:00", "09:45", "10:30", "11:15", // grade do expediente
+      "13:00", "13:45", "14:30", "15:15", "16:00", "16:45", "17:30", "18:15", // recomeça às 13:00
+    ]);
+  });
+  it("sem intervalo nada muda", () => {
+    expect(fmt(customerGridMinutes(cfg(45), hm("09:00"), hm("12:00"), null))).toEqual(["09:00", "09:45", "10:30", "11:15"]);
+  });
+  it("hora de início escolhida DEPOIS do intervalo continua valendo", () => {
+    expect(fmt(customerGridMinutes(cfg(45, "14:00"), hm("09:00"), hm("17:00"), lunch))).toEqual(["14:00", "14:45", "15:30", "16:15"]);
+  });
+  it("valida no servidor a mesma grade", () => {
+    const nine = hm("09:00");
+    expect(isOnCustomerGrid(hm("13:00"), nine, cfg(45), lunch)).toBe(true);
+    expect(isOnCustomerGrid(hm("13:45"), nine, cfg(45), lunch)).toBe(true);
+    expect(isOnCustomerGrid(hm("13:30"), nine, cfg(45), lunch)).toBe(false); // grade antiga, sem recomeço
+    expect(isOnCustomerGrid(hm("11:15"), nine, cfg(45), lunch)).toBe(true);
+    expect(isOnCustomerGrid(hm("11:15"), nine, cfg(45))).toBe(true); // sem intervalo informado, comportamento antigo
+    expect(isOnCustomerGrid(hm("13:30"), nine, cfg(45))).toBe(true);
+  });
+  it("intervalo que termina antes do primeiro horário não mexe na grade", () => {
+    const early = { startMin: hm("07:00"), endMin: hm("08:00") };
+    expect(fmt(customerGridMinutes(cfg(45), hm("09:00"), hm("11:00"), early))).toEqual(["09:00", "09:45", "10:30"]);
+  });
+});

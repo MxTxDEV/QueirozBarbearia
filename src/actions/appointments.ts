@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdminContext } from "@/lib/require-admin";
 import { getCurrentCustomer } from "@/lib/customer-auth";
 import { hasSchedulingConflict } from "@/lib/availability";
+import { resolveBreak } from "@/lib/availability-helpers";
 import { findAndOfferNextCandidate } from "@/lib/waitlist-engine";
 import { toNumber } from "@/lib/serialize";
 import { createNotification } from "@/lib/notifications";
@@ -92,12 +93,18 @@ export async function createAppointmentCore(
 
     // Cliente só marca nos horários da grade da barbearia — mesmo que alguém chame a ação por fora da tela.
     if (options?.customerGrid && !options.allowOutsideHours) {
-      const workingHour = await prisma.barberWorkingHour.findUnique({
-        where: { barberId_weekday: { barberId: data.barberId, weekday: appointmentDate.getUTCDay() } },
-        select: { startTime: true },
-      });
+      const [workingHour, breakOverride] = await Promise.all([
+        prisma.barberWorkingHour.findUnique({
+          where: { barberId_weekday: { barberId: data.barberId, weekday: appointmentDate.getUTCDay() } },
+          select: { startTime: true, breakStart: true, breakEnd: true },
+        }),
+        prisma.barberBreakOverride.findUnique({ where: { barberId_date: { barberId: data.barberId, date: appointmentDate } } }),
+      ]);
       const startMin = startTime.getUTCHours() * 60 + startTime.getUTCMinutes();
-      if (!workingHour || !isOnCustomerGrid(startMin, hhmmToMin(workingHour.startTime), options.customerGrid)) {
+      // O intervalo do dia (o da semana ou o que foi arrastado no calendário) reinicia a contagem da grade.
+      const dayBreak = workingHour ? resolveBreak(workingHour, breakOverride) : null;
+      const breakMin = dayBreak ? { startMin: hhmmToMin(dayBreak.start), endMin: hhmmToMin(dayBreak.end) } : null;
+      if (!workingHour || !isOnCustomerGrid(startMin, hhmmToMin(workingHour.startTime), options.customerGrid, breakMin)) {
         return actionError(new Error("Esse horário não está disponível para agendamento online. Escolha um dos horários mostrados."));
       }
     }
