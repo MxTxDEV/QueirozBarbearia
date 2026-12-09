@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getCustomerProfile } from "@/lib/data/customers";
+import { prisma } from "@/lib/prisma";
+import { MessageHistoryList, Pager } from "@/components/whatsapp/message-history";
 import { requireAdminContext } from "@/lib/require-admin";
 import { formatCurrency, formatDate, formatWhatsappDisplay } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle, CardValue } from "@/components/ui/card";
@@ -11,13 +13,36 @@ import { DeleteCustomerButton } from "./delete-customer-button";
 import { APPOINTMENT_STATUS_LABEL, APPOINTMENT_STATUS_VARIANT } from "@/lib/labels";
 import { Breadcrumb } from "@/components/layout/breadcrumb";
 
-export default async function CustomerProfilePage({ params }: { params: Promise<{ id: string }> }) {
+const MESSAGES_PER_PAGE = 15;
+
+export default async function CustomerProfilePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string }> }) {
   const user = await requireAdminContext();
   const { id } = await params;
+  const { msg } = await searchParams;
   const profile = await getCustomerProfile(id, user.companyId);
   if (!profile) notFound();
 
   const { customer, clv, avgTicket, visits, lastVisit, preferredBarber, topServices } = profile;
+
+  // Histórico completo de WhatsApp: tudo que foi para o cliente (e mensagens antigas só com o número dele).
+  const messageWhere = {
+    companyId: user.companyId,
+    direction: "OUTBOUND" as const,
+    OR: [{ customerId: customer.id }, { customerId: null, phone: customer.whatsapp }],
+  };
+  const [messageTotal, sentTotal, unsentTotal] = await Promise.all([
+    prisma.whatsappMessage.count({ where: messageWhere }),
+    prisma.whatsappMessage.count({ where: { ...messageWhere, status: { in: ["SENT", "DELIVERED"] } } }),
+    prisma.whatsappMessage.count({ where: { ...messageWhere, status: "FAILED", retriedAt: null } }),
+  ]);
+  const messagePages = Math.max(1, Math.ceil(messageTotal / MESSAGES_PER_PAGE));
+  const messagePage = Math.min(messagePages, Math.max(1, Number.parseInt(msg ?? "1", 10) || 1));
+  const messages = await prisma.whatsappMessage.findMany({
+    where: messageWhere,
+    orderBy: { createdAt: "desc" },
+    skip: (messagePage - 1) * MESSAGES_PER_PAGE,
+    take: MESSAGES_PER_PAGE,
+  });
 
   return (
     <div className="space-y-6">
@@ -147,6 +172,30 @@ export default async function CustomerProfilePage({ params }: { params: Promise<
             </CardHeader>
             <CardContent>
               <MessageForm customerId={customer.id} phone={formatWhatsappDisplay(customer.whatsapp)} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Histórico de mensagens (WhatsApp)</CardTitle>
+              <p className="text-sm text-foreground-muted">
+                {messageTotal === 0 ? "Nenhuma mensagem enviada a este cliente." : `${sentTotal} enviada(s) · ${unsentTotal} não enviada(s) · ${messageTotal} no total`}
+              </p>
+            </CardHeader>
+            <CardContent>
+              <MessageHistoryList
+                emptyText="Quando o sistema (ou você) mandar mensagens para este cliente, elas aparecem aqui."
+                messages={messages.map((m) => ({
+                  id: m.id,
+                  createdAt: m.createdAt,
+                  message: m.message,
+                  status: m.status,
+                  retriedAt: m.retriedAt,
+                  scheduledFor: m.scheduledFor,
+                  errorMessage: m.errorMessage,
+                }))}
+              />
+              <Pager page={messagePage} pageCount={messagePages} hrefFor={(n) => `/admin/customers/${id}?msg=${n}`} />
             </CardContent>
           </Card>
         </div>

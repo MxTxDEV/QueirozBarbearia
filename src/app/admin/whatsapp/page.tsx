@@ -3,7 +3,6 @@ import { whatsappConnectionStatus } from "@/lib/whatsapp";
 import { formatDate, formatTime } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle, CardValue } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireAdminContext } from "@/lib/require-admin";
 import { WhatsappQrConnectPanel } from "./qr-connect-panel";
 import { AutomationsEditor, type RuleDto } from "./automations-editor";
@@ -14,6 +13,7 @@ import { SchedulerNotice } from "./scheduler-notice";
 import { FailedMessages } from "./failed-messages";
 import { isResendable } from "@/lib/whatsapp/retry";
 import { explainWhatsappFailure } from "@/lib/whatsapp/failure";
+import { MessageHistoryList, Pager } from "@/components/whatsapp/message-history";
 
 /**
  * Sempre dinâmica: a página consulta o estado da conexão do WhatsApp em
@@ -24,9 +24,13 @@ import { explainWhatsappFailure } from "@/lib/whatsapp/failure";
  */
 export const dynamic = "force-dynamic";
 
-export default async function WhatsappSettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+const SENT_PER_PAGE = 25;
+
+type View = "conexao" | "historico" | "mensagens";
+
+export default async function WhatsappSettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string; page?: string }> }) {
   const user = await requireAdminContext();
-  const { tab } = await searchParams;
+  const { tab, page } = await searchParams;
   // Só o administrador mexe nas mensagens automáticas (barbeiro vê conexão e histórico).
   const canEditMessages = user.role === "ADMIN";
   const showMessages = canEditMessages && tab === "mensagens";
@@ -57,41 +61,114 @@ export default async function WhatsappSettingsPage({ searchParams }: { searchPar
   }
 
   const status = await whatsappConnectionStatus(user.companyId);
-  const [messages, sentCount, failedCount, lastMessage, failedPending, scheduledRows] = await Promise.all([
-    prisma.whatsappMessage.findMany({
-      where: { companyId: user.companyId },
-      orderBy: { createdAt: "desc" },
-      take: 30,
-      include: { customer: true },
-    }),
-    prisma.whatsappMessage.count({ where: { companyId: user.companyId, status: "SENT" } }),
-    prisma.whatsappMessage.count({ where: { companyId: user.companyId, status: "FAILED", retriedAt: null } }),
-    prisma.whatsappMessage.findFirst({ where: { companyId: user.companyId, status: { not: "SCHEDULED" } }, orderBy: { createdAt: "desc" } }),
-    canEditMessages
-      ? prisma.whatsappMessage.findMany({
-          where: { companyId: user.companyId, status: "FAILED", retriedAt: null, direction: "OUTBOUND" },
-          orderBy: { createdAt: "desc" },
-          take: 100,
-          include: { customer: true },
-        })
-      : Promise.resolve([]),
-    canEditMessages
-      ? prisma.whatsappMessage.findMany({
-          where: { companyId: user.companyId, status: "SCHEDULED" },
-          orderBy: { scheduledFor: "asc" },
-          take: 100,
-          include: { customer: true },
-        })
-      : Promise.resolve([]),
-  ]);
+
+  // ---------------------------------------------------------------- Histórico
+  if (tab === "historico") {
+    const pageNumber = Math.max(1, Number.parseInt(page ?? "1", 10) || 1);
+    const sentWhere = { companyId: user.companyId, direction: "OUTBOUND" as const, status: { in: ["SENT", "DELIVERED"] as ("SENT" | "DELIVERED")[] } };
+    const sentTotal = await prisma.whatsappMessage.count({ where: sentWhere });
+    const pageCount = Math.max(1, Math.ceil(sentTotal / SENT_PER_PAGE));
+    const currentPage = Math.min(pageNumber, pageCount);
+    const [sentRows, failedPending, scheduledRows] = await Promise.all([
+      prisma.whatsappMessage.findMany({
+        where: sentWhere,
+        orderBy: { createdAt: "desc" },
+        skip: (currentPage - 1) * SENT_PER_PAGE,
+        take: SENT_PER_PAGE,
+        include: { customer: true },
+      }),
+      prisma.whatsappMessage.findMany({
+        where: { companyId: user.companyId, status: "FAILED", retriedAt: null, direction: "OUTBOUND" },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+        include: { customer: true },
+      }),
+      prisma.whatsappMessage.findMany({
+        where: { companyId: user.companyId, status: "SCHEDULED" },
+        orderBy: { scheduledFor: "asc" },
+        take: 100,
+        include: { customer: true },
+      }),
+    ]);
+
+    return (
+      <div className="space-y-6">
+        <PageHeader subtitle="Tudo o que o sistema enviou e o que não conseguiu enviar." />
+        <Tabs active="historico" canEditMessages={canEditMessages} />
+
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">Mensagens enviadas ({sentTotal})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <MessageHistoryList
+                emptyText="Nenhuma mensagem enviada ainda."
+                messages={sentRows.map((m) => ({
+                  id: m.id,
+                  createdAt: m.createdAt,
+                  message: m.message,
+                  status: m.status,
+                  retriedAt: m.retriedAt,
+                  scheduledFor: m.scheduledFor,
+                  errorMessage: m.errorMessage,
+                  to: m.customer?.fullName ?? m.phone,
+                }))}
+              />
+              <Pager page={currentPage} pageCount={pageCount} hrefFor={(n) => `/admin/whatsapp?tab=historico&page=${n}`} />
+            </CardContent>
+          </Card>
+
+          <div className="space-y-4">
+            {failedPending.length === 0 && scheduledRows.length === 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Mensagens não enviadas (0)</CardTitle>
+                </CardHeader>
+                <CardContent className="text-sm text-foreground-muted">Nenhuma mensagem com falha ou aguardando envio.</CardContent>
+              </Card>
+            )}
+            <FailedMessages
+              readOnly={!canEditMessages}
+              disconnected={status.configuredKind === "evolution" && !status.connected}
+              failed={failedPending.map((m) => {
+                const why = explainWhatsappFailure(m.errorMessage);
+                return {
+                  id: m.id,
+                  when: `${formatDate(m.createdAt)} ${formatTime(m.createdAt)}`,
+                  to: m.customer?.fullName ?? m.phone,
+                  message: m.message,
+                  error: why?.text ?? null,
+                  rawError: m.errorMessage,
+                  resendable: isResendable(m.message) && !why?.blocksResend,
+                };
+              })}
+              scheduled={scheduledRows.map((m) => ({
+                id: m.id,
+                to: m.customer?.fullName ?? m.phone,
+                message: m.message,
+                sendAt: m.scheduledFor ? `${formatDate(m.scheduledFor)} ${formatTime(m.scheduledFor)}` : "—",
+              }))}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------- Conexão
+  const lastMessage = await prisma.whatsappMessage.findFirst({
+    where: { companyId: user.companyId, status: { not: "SCHEDULED" } },
+    orderBy: { createdAt: "desc" },
+  });
 
   return (
     <div className="space-y-6">
-      <PageHeader subtitle="Status da integração e histórico de mensagens enviadas." />
+      <PageHeader subtitle="Status da integração e conexão do número." />
       <Tabs active="conexao" canEditMessages={canEditMessages} />
       <SchedulerNotice />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Status da conexão</CardTitle>
@@ -116,47 +193,7 @@ export default async function WhatsappSettingsPage({ searchParams }: { searchPar
             </CardValue>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Mensagens enviadas</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <CardValue>{sentCount}</CardValue>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Falhas de envio</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <CardValue className={failedCount > 0 ? "text-danger" : undefined}>{failedCount}</CardValue>
-          </CardContent>
-        </Card>
       </div>
-
-      {canEditMessages && (
-        <FailedMessages
-          disconnected={status.configuredKind === "evolution" && !status.connected}
-          failed={failedPending.map((m) => {
-            const why = explainWhatsappFailure(m.errorMessage);
-            return {
-              id: m.id,
-              when: `${formatDate(m.createdAt)} ${formatTime(m.createdAt)}`,
-              to: m.customer?.fullName ?? m.phone,
-              message: m.message,
-              error: why?.text ?? null,
-              rawError: m.errorMessage,
-              resendable: isResendable(m.message) && !why?.blocksResend,
-            };
-          })}
-          scheduled={scheduledRows.map((m) => ({
-            id: m.id,
-            to: m.customer?.fullName ?? m.phone,
-            message: m.message,
-            sendAt: m.scheduledFor ? `${formatDate(m.scheduledFor)} ${formatTime(m.scheduledFor)}` : "—",
-          }))}
-        />
-      )}
 
       {status.configuredKind === "evolution" && (
         <WhatsappQrConnectPanel connected={status.connected} connectedNumber={status.connectedNumber} />
@@ -169,56 +206,10 @@ export default async function WhatsappSettingsPage({ searchParams }: { searchPar
             <code className="rounded bg-[var(--surface-subtle)] px-1">WHATSAPP_PROVIDER=evolution</code> (ou{" "}
             <code className="rounded bg-[var(--surface-subtle)] px-1">cloud_api</code>) e as credenciais
             correspondentes nas variáveis de ambiente para ativar o envio real. Enquanto isso, todas as mensagens são
-            simuladas e registradas normalmente abaixo.
+            simuladas e registradas normalmente no histórico.
           </CardContent>
         </Card>
       )}
-
-      <Card variant="solid">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Data</TableHead>
-              <TableHead>Destinatário</TableHead>
-              <TableHead>Mensagem</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {messages.map((m) => (
-              <TableRow key={m.id}>
-                <TableCell className="text-xs text-foreground-muted">
-                  {formatDate(m.createdAt)} {formatTime(m.createdAt)}
-                </TableCell>
-                <TableCell className="text-foreground-muted">{m.customer?.fullName ?? m.phone}</TableCell>
-                <TableCell className="max-w-xs truncate text-foreground-muted" title={m.message}>
-                  {m.message}
-                </TableCell>
-                <TableCell>
-                  <Badge variant={m.status === "SENT" || m.status === "DELIVERED" ? "success" : m.status === "FAILED" && !m.retriedAt ? "danger" : "warning"}>
-                    {m.status === "SENT" || m.status === "DELIVERED"
-                      ? "Enviada"
-                      : m.status === "FAILED"
-                        ? m.retriedAt
-                          ? "Falhou (reenviada)"
-                          : "Falhou"
-                        : m.status === "SCHEDULED"
-                          ? `Programada${m.scheduledFor ? ` ${formatDate(m.scheduledFor)} ${formatTime(m.scheduledFor)}` : ""}`
-                          : "Enviando"}
-                  </Badge>
-                </TableCell>
-              </TableRow>
-            ))}
-            {messages.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={4} className="text-center text-foreground-muted">
-                  Nenhuma mensagem enviada ainda.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </Card>
     </div>
   );
 }
@@ -232,9 +223,8 @@ function PageHeader({ subtitle }: { subtitle: string }) {
   );
 }
 
-function Tabs({ active, canEditMessages }: { active: "conexao" | "mensagens"; canEditMessages: boolean }) {
-  if (!canEditMessages) return null;
-  const tab = (id: "conexao" | "mensagens", href: string, label: string) => (
+function Tabs({ active, canEditMessages }: { active: View; canEditMessages: boolean }) {
+  const tab = (id: View, href: string, label: string) => (
     <Link
       href={href}
       aria-current={active === id ? "page" : undefined}
@@ -249,8 +239,9 @@ function Tabs({ active, canEditMessages }: { active: "conexao" | "mensagens"; ca
   );
   return (
     <nav aria-label="Seções do WhatsApp" className="flex flex-wrap gap-2">
-      {tab("conexao", "/admin/whatsapp", "Conexão e histórico")}
-      {tab("mensagens", "/admin/whatsapp?tab=mensagens", "Mensagens automáticas")}
+      {tab("conexao", "/admin/whatsapp", "Conexão")}
+      {tab("historico", "/admin/whatsapp?tab=historico", "Histórico")}
+      {canEditMessages && tab("mensagens", "/admin/whatsapp?tab=mensagens", "Mensagens automáticas")}
     </nav>
   );
 }
