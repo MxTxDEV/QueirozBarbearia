@@ -6,6 +6,7 @@ import { describeSeries } from "@/lib/recurring-helpers";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { RecurringSeriesActions } from "./recurring-series-actions";
+import { AutoRefresh } from "@/components/auto-refresh";
 
 export default async function PortalRecurringAppointmentsPage({ params }: { params: Promise<{ company: string }> }) {
   const { company: slug } = await params;
@@ -14,6 +15,8 @@ export default async function PortalRecurringAppointmentsPage({ params }: { para
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
+      {/* Preço, horário ou texto alterado no painel aparece aqui sozinho, mesmo com a tela já aberta. */}
+      <AutoRefresh intervalMs={30000} />
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Minhas recorrências</h1>
         <p className="text-sm text-foreground-muted">Atendimentos que se repetem automaticamente com o mesmo barbeiro.</p>

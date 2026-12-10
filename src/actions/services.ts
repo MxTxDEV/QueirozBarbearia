@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { revalidateCustomerPortal } from "@/lib/revalidate-portal";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireAdminContext } from "@/lib/require-admin";
@@ -32,6 +33,7 @@ export async function createServiceAction(_prev: ActionResult | undefined, formD
   }
 
   revalidatePath("/admin/services");
+  revalidateCustomerPortal();
   redirect("/admin/services");
 }
 
@@ -59,6 +61,7 @@ export async function updateServiceAction(
   }
 
   revalidatePath("/admin/services");
+  revalidateCustomerPortal();
   return actionSuccess();
 }
 
@@ -66,4 +69,5 @@ export async function toggleServiceActiveAction(id: string, active: boolean) {
   const user = await requireAdminContext();
   await prisma.service.updateMany({ where: { id, companyId: user.companyId }, data: { active } });
   revalidatePath("/admin/services");
+  revalidateCustomerPortal();
 }

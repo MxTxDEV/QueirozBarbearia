@@ -9,6 +9,7 @@ import { CompanyLogo } from "@/components/company-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { AutoRefresh } from "@/components/auto-refresh";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -58,6 +59,8 @@ export default async function CompanyBookingLandingPage({ params }: Props) {
 
   return (
     <div className="min-h-screen">
+      {/* Preço, horário ou texto alterado no painel aparece aqui sozinho, mesmo com a tela já aberta. */}
+      <AutoRefresh intervalMs={30000} />
       <header className="sticky top-0 z-10 flex items-center justify-between border-b bg-[var(--background)]/80 px-4 py-3 backdrop-blur-md sm:px-6">
         <Link href="/agendar" className="text-sm text-foreground-muted hover:text-foreground">
           ← Todas as barbearias

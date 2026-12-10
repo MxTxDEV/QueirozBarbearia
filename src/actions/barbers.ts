@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { revalidateCustomerPortal } from "@/lib/revalidate-portal";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireAdminContext } from "@/lib/require-admin";
@@ -40,6 +41,7 @@ export async function createBarberAction(_prev: ActionResult | undefined, formDa
   }
 
   revalidatePath("/admin/barbers");
+  revalidateCustomerPortal();
   redirect(`/admin/barbers/${newBarberId}`);
 }
 
@@ -72,7 +74,9 @@ export async function updateBarberAction(
   }
 
   revalidatePath("/admin/barbers");
+  revalidateCustomerPortal();
   revalidatePath(`/admin/barbers/${id}`);
+  revalidateCustomerPortal();
   return actionSuccess();
 }
 
@@ -80,6 +84,7 @@ export async function toggleBarberActiveAction(id: string, active: boolean) {
   const user = await requireAdminContext();
   await prisma.barber.updateMany({ where: { id, companyId: user.companyId }, data: { active } });
   revalidatePath("/admin/barbers");
+  revalidateCustomerPortal();
 }
 
 /** Garante que o barbeiro pertence à empresa do usuário logado antes de qualquer escrita em tabelas filhas (horários, folgas, serviços vinculados). */
@@ -134,6 +139,7 @@ export async function upsertWorkingHourAction(barberId: string, formData: FormDa
   }
 
   revalidatePath(`/admin/barbers/${barberId}`);
+  revalidateCustomerPortal();
   return actionSuccess();
 }
 
@@ -142,6 +148,7 @@ export async function removeWorkingHourAction(barberId: string, weekday: number)
   await assertBarberOwnership(barberId, user.companyId);
   await prisma.barberWorkingHour.deleteMany({ where: { barberId, weekday } });
   revalidatePath(`/admin/barbers/${barberId}`);
+  revalidateCustomerPortal();
 }
 
 const timeOffSchema = z.object({
@@ -173,6 +180,7 @@ export async function createTimeOffAction(barberId: string, formData: FormData):
   }
 
   revalidatePath(`/admin/barbers/${barberId}`);
+  revalidateCustomerPortal();
   return actionSuccess();
 }
 
@@ -181,6 +189,7 @@ export async function removeTimeOffAction(barberId: string, timeOffId: string) {
   await assertBarberOwnership(barberId, user.companyId);
   await prisma.barberTimeOff.deleteMany({ where: { id: timeOffId, barberId } });
   revalidatePath(`/admin/barbers/${barberId}`);
+  revalidateCustomerPortal();
 }
 
 export async function toggleBarberServiceAction(barberId: string, serviceId: string, enabled: boolean) {
@@ -199,4 +208,5 @@ export async function toggleBarberServiceAction(barberId: string, serviceId: str
     await prisma.barberService.deleteMany({ where: { barberId, serviceId } });
   }
   revalidatePath(`/admin/barbers/${barberId}`);
+  revalidateCustomerPortal();
 }

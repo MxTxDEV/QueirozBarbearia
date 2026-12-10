@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { revalidateCustomerPortal } from "@/lib/revalidate-portal";
 import { prisma } from "@/lib/prisma";
 import { requireAdminOnly } from "@/lib/require-admin";
 import { shopNow } from "@/lib/shop-time";
@@ -33,6 +34,7 @@ export type DayMarkInput = z.input<typeof markSchema>;
 
 function revalidate() {
   revalidatePath("/admin/appointments");
+  revalidateCustomerPortal();
   revalidatePath("/admin/dashboard");
   revalidatePath("/portal/[company]", "layout");
 }

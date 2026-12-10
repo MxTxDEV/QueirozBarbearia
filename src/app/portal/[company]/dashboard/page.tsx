@@ -5,6 +5,7 @@ import { getCustomerAgenda } from "@/lib/data/portal";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { PortalAppointmentCard } from "../appointments/appointment-card";
+import { AutoRefresh } from "@/components/auto-refresh";
 
 export default async function PortalDashboardPage({ params }: { params: Promise<{ company: string }> }) {
   const { company: slug } = await params;
@@ -14,6 +15,8 @@ export default async function PortalDashboardPage({ params }: { params: Promise<
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
+      {/* Preço, horário ou texto alterado no painel aparece aqui sozinho, mesmo com a tela já aberta. */}
+      <AutoRefresh intervalMs={30000} />
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Olá, {customer.fullName.split(" ")[0]}!</h1>
         <p className="text-sm text-foreground-muted">Bem-vindo ao seu espaço na {company.name}.</p>

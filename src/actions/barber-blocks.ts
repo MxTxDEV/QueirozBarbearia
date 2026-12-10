@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { revalidateCustomerPortal } from "@/lib/revalidate-portal";
 import { prisma } from "@/lib/prisma";
 import { requireAdminContext, type CompanyUser } from "@/lib/require-admin";
 import { dateOnly, timeOnDate } from "@/lib/availability";
@@ -146,6 +147,7 @@ export async function createBarberBlockAction(barberId: string, _prev: ActionRes
   }
 
   revalidatePath(`/admin/barbers/${barberId}`);
+  revalidateCustomerPortal();
   return actionSuccess();
 }
 
@@ -189,6 +191,7 @@ export async function updateBarberBlockAction(
   }
 
   revalidatePath(`/admin/barbers/${barberId}`);
+  revalidateCustomerPortal();
   return actionSuccess();
 }
 
@@ -213,5 +216,6 @@ export async function deleteBarberBlockAction(barberId: string, blockId: string)
   }
 
   revalidatePath(`/admin/barbers/${barberId}`);
+  revalidateCustomerPortal();
   return actionSuccess();
 }

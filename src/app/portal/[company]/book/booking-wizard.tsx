@@ -1,7 +1,7 @@
 "use client";
 
 import { shopNow } from "@/lib/shop-time";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, MessageCircle, Plus, Scissors, X } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -70,6 +70,27 @@ export function BookingWizard({ barbers, companySlug, whatsapp }: { barbers: Bar
       setLoadingSlots(false);
     }
   }
+
+  // Na escolha do horário: se o barbeiro mudar expediente/intervalo ou outro cliente marcar, a lista se atualiza
+  // sozinha (a cada 30 s e ao voltar para a aba). O horário escolhido só é mantido se ainda estiver livre.
+  useEffect(() => {
+    if (step !== 2 || !barberId || totalDuration === 0) return;
+    let cancelled = false;
+    async function refreshSlots() {
+      if (document.visibilityState !== "visible") return;
+      const fresh = await getAvailableSlotsAction(barberId!, date, totalDuration).catch(() => null);
+      if (cancelled || !fresh) return;
+      setSlots(fresh);
+      setSelectedSlot((current) => (current && fresh.some((s) => s.iso === current.iso) ? current : null));
+    }
+    const id = setInterval(refreshSlots, 30_000);
+    document.addEventListener("visibilitychange", refreshSlots);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", refreshSlots);
+    };
+  }, [step, barberId, date, totalDuration]);
 
   function goToStep2() {
     setStep(1);

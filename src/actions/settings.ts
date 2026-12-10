@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { revalidateCustomerPortal } from "@/lib/revalidate-portal";
 import { prisma } from "@/lib/prisma";
 import { requireAdminContext, requireAdminOnly } from "@/lib/require-admin";
 import { hashPassword, verifyPassword } from "@/lib/auth";
@@ -51,6 +52,7 @@ export async function updateBrandingAction(_prev: ActionResult | undefined, form
   }
 
   revalidatePath("/admin/settings");
+  revalidateCustomerPortal();
   revalidatePath("/admin", "layout");
   return actionSuccess();
 }
@@ -62,6 +64,7 @@ export async function removeLogoAction() {
   await prisma.company.update({ where: { id: user.companyId }, data: { logoUrl: null } });
 
   revalidatePath("/admin/settings");
+  revalidateCustomerPortal();
   revalidatePath("/admin", "layout");
 }
 
@@ -94,6 +97,7 @@ export async function updateCoverImageAction(_prev: ActionResult | undefined, fo
   }
 
   revalidatePath("/admin/settings");
+  revalidateCustomerPortal();
   revalidatePath("/agendar");
   return actionSuccess();
 }
@@ -105,6 +109,7 @@ export async function removeCoverImageAction() {
   await prisma.company.update({ where: { id: user.companyId }, data: { coverImageUrl: null } });
 
   revalidatePath("/admin/settings");
+  revalidateCustomerPortal();
   revalidatePath("/agendar");
 }
 
@@ -126,6 +131,7 @@ export async function updateReviewLinkAction(_prev: ActionResult | undefined, fo
   }
 
   revalidatePath("/admin/settings");
+  revalidateCustomerPortal();
   return actionSuccess();
 }
 
@@ -177,6 +183,7 @@ export async function updateLocationAction(_prev: ActionResult | undefined, form
   }
 
   revalidatePath("/admin/settings");
+  revalidateCustomerPortal();
   revalidatePath("/agendar");
   return actionSuccess();
 }
@@ -236,6 +243,7 @@ export async function updateCustomerSlotsAction(_prev: ActionResult | undefined,
   }
 
   revalidatePath("/admin/settings");
+  revalidateCustomerPortal();
   revalidatePath("/portal/[company]", "layout");
   return actionSuccess();
 }

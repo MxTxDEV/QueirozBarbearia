@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { revalidateCustomerPortal } from "@/lib/revalidate-portal";
 import { prisma } from "@/lib/prisma";
 import { requireAdminOnly } from "@/lib/require-admin";
 import { actionError, actionSuccess, type ActionResult } from "@/lib/action-helpers";
@@ -34,6 +35,7 @@ export async function updateCompanySlugAction(_prev: ActionResult<{ slug: string
     await prisma.company.update({ where: { id: user.companyId }, data: { slug } });
 
     revalidatePath("/admin/settings");
+    revalidateCustomerPortal();
     revalidatePath(`/agendar/${slug}`);
     return actionSuccess({ slug });
   } catch (error) {
@@ -61,6 +63,7 @@ export async function toggleOnlineBookingAction(enabled: boolean): Promise<Actio
   }
 
   revalidatePath("/admin/settings");
+  revalidateCustomerPortal();
   revalidatePath("/agendar");
   return actionSuccess();
 }

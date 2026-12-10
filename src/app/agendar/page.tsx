@@ -6,6 +6,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { BrandLogo } from "@/components/brand-logo";
 import { CompanyCard } from "./company-card";
 import { AgendarFilters } from "./agendar-filters";
+import { AutoRefresh } from "@/components/auto-refresh";
 
 export const metadata = {
   title: "Escolha uma barbearia | Agendamento online",
@@ -45,6 +46,8 @@ export default async function AgendarPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="min-h-screen">
+      {/* Preço, horário ou texto alterado no painel aparece aqui sozinho, mesmo com a tela já aberta. */}
+      <AutoRefresh intervalMs={30000} />
       <header className="sticky top-0 z-10 flex items-center justify-between border-b bg-[var(--background)]/80 px-4 py-3 backdrop-blur-md sm:px-6">
         <BrandLogo height={28} />
         <ThemeToggle />
