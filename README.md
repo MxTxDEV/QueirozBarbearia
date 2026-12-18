@@ -31,11 +31,12 @@ pnpm run dev
 
 Acesse `http://localhost:3000`:
 
-- **Painel administrativo** (`/login`, empresa Queiroz Barbearia): `queiroz@barberpro.com` / `barberpro123`
-- **SuperAdmin** (`/login`, plataforma): `admin@barberpro.com` / `barberpro123@`
-- **Portal do cliente** (`/portal/login`): informe um WhatsApp; em
-  desenvolvimento o código OTP é sempre `123456` (nenhuma mensagem real é
-  enviada — veja a seção WhatsApp abaixo)
+- **Painel administrativo** (`/login`, empresa Queiroz Barbearia): `queiroz@barberpro.com`, com a
+  senha de `SEED_ADMIN_PASSWORD` ou a senha aleatória que o `pnpm run db:seed` mostra uma única vez
+- **SuperAdmin** (`/login`, plataforma): `admin@barberpro.com`, com a senha de `SUPERADMIN_PASSWORD`
+  ou a aleatória mostrada uma única vez quando a conta é criada. Troque no primeiro acesso
+- **Portal do cliente** (`/portal/login`): informe um WhatsApp e use o código enviado
+  (veja a seção WhatsApp abaixo)
 
 ## Estrutura
 
