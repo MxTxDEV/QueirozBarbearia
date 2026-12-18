@@ -10,7 +10,7 @@
 --     Se quiser apagar também o audit log, descomente a linha no final.
 --
 -- Uso:
---   PGPASSWORD=barberpro psql -h localhost -U barberpro -d barber_pro -f scripts/reset-platform-data.sql
+--   PGPASSWORD=<senha do banco local> psql -h localhost -U barberpro -d barber_pro -f scripts/reset-platform-data.sql
 --
 -- Isso é IRREVERSÍVEL. Rode só depois de ter certeza do banco em que está
 -- conectado (confira DATABASE_URL no .env antes de rodar em produção).
